@@ -43,7 +43,7 @@ func Risks(in Input) []protocol.Risk {
 
 	if sys.OSID != "" && !sys.Supported {
 		add(RiskOSUnsupported, protocol.Problem, osName(sys),
-			fmt.Sprintf("upkeeper.sh supports Ubuntu 22.04 and 24.04 and Debian 12 and 13. %s gets this report, but no automatic runs.", osName(sys)))
+			fmt.Sprintf("upkeeper.sh supports Ubuntu 22.04 and 24.04 and Debian 12 and 13. %s isn't supported yet: it gets this report, but no automatic runs.", osName(sys)))
 	}
 
 	if sys.RebootRequired {
@@ -52,6 +52,22 @@ func Risks(in Input) []protocol.Risk {
 			msg = fmt.Sprintf("A reboot is pending: kernel %s is installed, but %s is still running.", sys.KernelInstalled, sys.KernelRunning)
 		}
 		add(RiskRebootPending, protocol.Warning, "kernel", msg)
+	}
+
+	var labelled []string
+	for k, f := range in.DockerFacts.Services {
+		if len(f.ImageComposeLabels) > 0 {
+			labelled = append(labelled, k)
+		}
+	}
+	sort.Strings(labelled)
+	for _, k := range labelled {
+		f := in.DockerFacts.Services[k]
+		msg := "Its image sets Docker Compose labels itself, so upkeeper.sh doesn't trust them to say which compose files it belongs to and leaves its image alone."
+		if f.LabelMismatch {
+			msg = "Its image sets Docker Compose labels that differ from the container's. upkeeper.sh doesn't trust either to say which compose files it belongs to and leaves its image alone."
+		}
+		add("image_compose_labels", protocol.Warning, k, msg)
 	}
 
 	if in.DockerFacts.CoolifyHost {

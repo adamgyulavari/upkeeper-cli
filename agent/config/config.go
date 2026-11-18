@@ -22,6 +22,8 @@ type Config struct {
 	ServerID    string `json:"server_id"`
 	AgentToken  string `json:"agent_token"`
 	ReportEvery int    `json:"report_every_seconds"`
+	// Job keys aren't stored here: every job carries a certificate signed
+	// by a root key built into the binary (see protocol.KeyCert).
 }
 
 // ErrNotEnrolled means there is no config file yet.
@@ -45,6 +47,7 @@ func Load(path string) (Config, error) {
 	if c.ReportEvery <= 0 {
 		c.ReportEvery = DefaultEvery
 	}
+	c.ReportEvery = max(60, min(3600, c.ReportEvery))
 	return c, nil
 }
 

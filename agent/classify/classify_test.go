@@ -11,7 +11,7 @@ import (
 	"github.com/adamgyulavari/upkeeper-cli/protocol"
 )
 
-var ubuntu = protocol.System{OSID: "ubuntu", OSVersion: "26.04", Supported: true, KernelRunning: "6.8.0-49-generic"}
+var ubuntu = protocol.System{OSID: "ubuntu", OSVersion: "26.04", OSCodename: "resolute", Supported: true, KernelRunning: "6.8.0-49-generic"}
 
 func base() Input {
 	return Input{
@@ -40,7 +40,23 @@ func withService(in Input, image string, mounts []string, policy string, ups ...
 	return in
 }
 
-func apt(pkgs ...collect.AptUpgrade) collect.AptSim { return collect.AptSim{Upgrades: pkgs} }
+// apt builds a simulation; packages without origins come from the
+// distribution's own archive (Ubuntu resolute, or Debian stable).
+func apt(pkgs ...collect.AptUpgrade) collect.AptSim {
+	for i := range pkgs {
+		if pkgs[i].Origins == nil {
+			suite := "Ubuntu:26.04/resolute-updates"
+			if pkgs[i].Security {
+				suite = "Ubuntu:26.04/resolute-security"
+			}
+			if strings.HasSuffix(pkgs[i].Package, "-amd64") || strings.Contains(pkgs[i].To, "deb") {
+				suite = "Debian:13/stable"
+			}
+			pkgs[i].Origins = []string{suite}
+		}
+	}
+	return collect.AptSim{Upgrades: pkgs}
+}
 
 type want struct {
 	layer    protocol.Layer
@@ -87,7 +103,7 @@ func TestScopeRows(t *testing.T) {
 				)
 				return in
 			},
-			want: []want{{protocol.LayerKernel, "kernel", "6.8.0-50-generic", protocol.Auto, "falls back to the current kernel", true}},
+			want: []want{{protocol.LayerKernel, "kernel", "6.8.0-50-generic", protocol.Auto, "used from the next reboot", true}},
 		},
 		{
 			row: "kernel reboot set to supervised per server → flagged",
@@ -102,7 +118,7 @@ func TestScopeRows(t *testing.T) {
 		{
 			row:  "Docker Engine patch release → auto with L2",
 			in:   func() Input { return withDocker(base(), "28.3.1", "28.3.2", "28.3.2") },
-			want: []want{{protocol.LayerDocker, "docker-ce", "28.3.2", protocol.Auto, "reinstalls 28.3.1", false}},
+			want: []want{{protocol.LayerDocker, "docker-ce", "28.3.2", protocol.Auto, "doesn't update Docker Engine yet", false}},
 		},
 		{
 			row:  "Docker Engine minor → flagged",

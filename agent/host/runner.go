@@ -19,10 +19,17 @@ type Runner interface {
 	Run(ctx context.Context, name string, args ...string) ([]byte, error)
 }
 
-// The read-only command allowlist. M0 contains no command that changes the
-// system: apt only simulates, with its on-disk caches switched off so it
-// writes nothing; dpkg-query, apt-mark showhold and systemctl list-units only
-// read; the Compose plugin is only asked for its version.
+// The command allowlist. Read-only commands: apt only simulates, with its
+// on-disk caches switched off so it writes nothing; dpkg-query, apt-mark
+// showhold and systemctl list-units only read; the Compose plugin is only
+// asked for its version.
+//
+// From M1 there are these write commands, each with one exact argument shape
+// (see writes.go): `apt-get update`, `apt-get … install --only-upgrade
+// pkg=version…`, `docker compose … up … <services>`, and `systemctl
+// stop|start` of the two apt timers. Only agent/run may build them (a
+// source-scan test enforces it). `docker compose … config` and `systemctl
+// is-active` of those timers are read-only.
 var (
 	// AptNoCache makes apt build its package cache in memory instead of
 	// writing /var/cache/apt/*.bin.
@@ -54,14 +61,18 @@ var (
 )
 
 // ErrNotAllowed is returned for any command outside the allowlist.
-var ErrNotAllowed = errors.New("command not in the read-only allowlist")
+var ErrNotAllowed = errors.New("command not in the allowlist")
 
-// Allowed reports whether name+args is one of the read-only commands above.
+// Allowed reports whether name+args is one of the commands above.
 func Allowed(name string, args []string) error {
 	ok := false
 	switch name {
 	case "apt-get":
-		ok = slices.Equal(args, AptSimulateUpgrade)
+		ok = slices.Equal(args, AptSimulateUpgrade) || aptWriteAllowed(args)
+	case "docker":
+		_, up := ParseComposeUp(args)
+		_, cfg := ParseComposeConfig(args)
+		ok = up || cfg
 	case "apt-mark":
 		ok = slices.Equal(args, []string{"showhold"})
 	case "apt-cache":
@@ -71,7 +82,8 @@ func Allowed(name string, args []string) error {
 	case "dpkg-query":
 		ok = len(args) > 2 && args[0] == "-W" && args[1] == DpkgQueryFormat && allMatch(args[2:], pkgPatternRe)
 	case "systemctl":
-		ok = slices.Equal(args, SystemctlFailed)
+		ok = slices.Equal(args, SystemctlFailed) || systemctlWriteAllowed(args) ||
+			(len(args) == 2 && args[0] == "is-active" && slices.Contains(AptTimers, args[1]))
 	default:
 		ok = slices.Contains(ComposePluginPaths, name) && slices.Equal(args, []string{"version", "--short"})
 	}
@@ -96,9 +108,40 @@ type ExecRunner struct{}
 
 var searchPath = []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
-func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+// Env is the complete environment of every command the agent runs. Nothing
+// is inherited from the agent's own environment.
+//   - C locale, so output is parseable;
+//   - apt and dpkg never ask questions (noninteractive, needrestart only
+//     lists services instead of restarting them, no changelog pager);
+//   - the Docker CLI reads its config from the agent's state directory, not
+//     from root's home, so a user's CLI settings can't change what runs.
+var Env = []string{
+	"PATH=" + strings.Join(searchPath, ":"),
+	"LC_ALL=C", "LANG=C",
+	"DEBIAN_FRONTEND=noninteractive",
+	"NEEDRESTART_MODE=l",
+	"APT_LISTCHANGES_FRONTEND=none",
+	"UCF_FORCE_CONFFOLD=1",
+	"DOCKER_CONFIG=/var/lib/upkeeper/docker-cli",
+	"HOME=/var/lib/upkeeper",
+}
+
+// StderrRunner is implemented by runners that can also return a command's
+// stderr when it succeeds (Compose prints warnings there, such as a
+// variable that isn't set).
+type StderrRunner interface {
+	RunStderr(ctx context.Context, name string, args ...string) (stdout, stderr []byte, err error)
+}
+
+func (r ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, _, err := r.RunStderr(ctx, name, args...)
+	return out, err
+}
+
+// RunStderr is Run, also returning stderr.
+func (ExecRunner) RunStderr(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
 	if err := Allowed(name, args); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	bin := name
 	if !filepath.IsAbs(bin) {
@@ -111,11 +154,12 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 			}
 		}
 		if bin == "" {
-			return nil, fmt.Errorf("%s: %w", name, exec.ErrNotFound)
+			return nil, nil, fmt.Errorf("%s: %w", name, exec.ErrNotFound)
 		}
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = []string{"PATH=" + strings.Join(searchPath, ":"), "LC_ALL=C", "LANG=C", "DEBIAN_FRONTEND=noninteractive"}
+	cmd.Env = Env
+	cmd.Stdin = nil // /dev/null: nothing may ever wait for input
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -131,5 +175,5 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 			err = fmt.Errorf("%s: %w", name, err)
 		}
 	}
-	return stdout.Bytes(), err
+	return stdout.Bytes(), stderr.Bytes(), err
 }
