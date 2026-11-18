@@ -2,7 +2,7 @@
 
 The open-source server agent for [upkeeper.sh](https://upkeeper.sh): it keeps an Ubuntu/Debian Docker host up to date. This version (M1) updates OS packages and container images; it reports, but doesn't apply, Docker Engine updates and reboots.
 
-> **About this project.** I built upkeeper for my own servers, and most of the code was written with AI coding agents, with reviews and tests along the way. I'm opening it up because it may be useful to others. It runs as root, so read the code before you install it, and don't take my word for anything you can check.
+> **About this project.** I built upkeeper for my own servers, and most of the code was written by AI coding agents, with reviews and tests along the way. I'm opening it up because it may be useful to others. It runs as root, so read the code before you install it, and don't take my word for anything you can check.
 >
 > **Status: early, not announced anywhere.** The hosted service isn't open for sign-ups yet.
 >
