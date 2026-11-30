@@ -109,6 +109,13 @@ A new version tag goes into `compose.override.upkeeper.yml` next to your first c
 
 **No arbitrary commands.** Every command the agent can run is in a fixed allowlist with exact argument shapes ([`agent/host`](agent/host)); a source-scan test fails the build if write code appears outside [`agent/run`](agent/run). There is no shell: every argument is passed as a separate value and must match the allowed shape (package names and versions, absolute paths, service names). The write commands are `apt-get update`, `apt-get install --only-upgrade pkg=version…`, `docker compose … up -d --no-deps --no-build --force-recreate --pull never <service>`, and `systemctl stop|start` of exactly `apt-daily.timer` and `apt-daily-upgrade.timer`, plus two Docker Engine API calls (pull by digest, tag). `docker compose … config --hash|--format json` and `systemctl is-active` of those two timers only read.
 
+**Signed releases.** Each release's `checksums.txt` is signed offline with the release key; the installer checks it before installing anything. The key's fingerprint is `SHA256:kp5of3Nu4IBgfcw0o/Bsr/4FmCWOYCiYJjmaW5fb+Og`. To check a release yourself:
+
+```sh
+printf '%s\n' 'release@upkeeper.sh namespaces="upkeeper-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIyL+UKn74BmBptFkrWuuuOvzFYkBJHw5QQJc1ydT7PT' > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I release@upkeeper.sh -n upkeeper-release -s checksums.txt.sig < checksums.txt
+```
+
 **Signed jobs.** Jobs are signed by an online key whose certificate is signed by an offline root key compiled into the binary (`make build ROOT_KEYS=…`). Nothing is pinned from the network. A build without a root key accepts no jobs. Development builds (`make build-dev`) also trust a TEST root whose private key is public; never run one on a server you care about.
 
 **Files from containers aren't trusted.** Docker labels can come from an image, so compose paths from labels are used only after checking ownership, permissions, symlinks and container mounts; projects whose compose files use `include:` or `extends:` are skipped, because those pull in files the agent doesn't check. The files must not change between the check and `compose up`, and the configuration hash check above makes sure `compose up` reproduces what was already running, apart from the image.

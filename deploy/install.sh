@@ -32,10 +32,9 @@ POLICY_PATH="/etc/upkeeper/policy.yaml"
 
 # The release signing key (ssh-keygen allowed_signers format). Releases sign
 # checksums.txt with: ssh-keygen -Y sign -n upkeeper-release -f <key> checksums.txt
-# PLACEHOLDER until the founder publishes the real key; with the placeholder
-# every install fails closed unless UPKEEPER_INSECURE_SKIP_SIGNATURE=1.
+# Fingerprint: SHA256:kp5of3Nu4IBgfcw0o/Bsr/4FmCWOYCiYJjmaW5fb+Og
 SIGNER_ID="release@upkeeper.sh"
-ALLOWED_SIGNERS='release@upkeeper.sh namespaces="upkeeper-release" ssh-ed25519 PLACEHOLDER-REPLACE-WITH-THE-RELEASE-PUBLIC-KEY'
+ALLOWED_SIGNERS='release@upkeeper.sh namespaces="upkeeper-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIyL+UKn74BmBptFkrWuuuOvzFYkBJHw5QQJc1ydT7PT'
 
 say() { printf '%s\n' "upkeeper: $*"; }
 fail() { printf '%s\n' "upkeeper: $*" >&2; exit 1; }
