@@ -39,7 +39,7 @@ func TestSuffixFamilies(t *testing.T) {
 			image: "pgvector/pgvector:0.7.2-pg16",
 			tags:  []string{"0.7.2-pg16", "0.7.4-pg16", "0.7.4-pg17", "0.7.2-pg17", "0.8.0-pg15"},
 			want: []want{ // flagged items sort first
-				{"0.7.4-pg17", protocol.Flagged, "0.7.2-pg16 → 0.7.4-pg17 also moves Postgres 16 → 17, which needs a data migration, so it waits for a supervised run."},
+				{"0.7.4-pg17", protocol.Flagged, "0.7.2-pg16 → 0.7.4-pg17 also moves Postgres 16 → 17, which needs a data migration, so it's left to you for now."},
 				{"0.7.4-pg16", protocol.Auto, "Patch release"},
 			},
 		},
