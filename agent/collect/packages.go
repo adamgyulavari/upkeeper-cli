@@ -25,7 +25,8 @@ type AptUpgrade struct {
 // AptSim is the parsed output of `apt-get -s upgrade`.
 type AptSim struct {
 	Upgrades []AptUpgrade
-	KeptBack []string // kept back or deferred by phasing
+	KeptBack []string // kept back: held, or needing a held package or a removal
+	Phased   []string // deferred by Ubuntu's phased updates
 }
 
 var instRe = regexp.MustCompile(`^Inst (\S+) (?:\[([^\]]+)\] )?\((\S+) (.*?) ?\[[^\]]+\]\)`)
@@ -34,19 +35,26 @@ var instRe = regexp.MustCompile(`^Inst (\S+) (?:\[([^\]]+)\] )?\((\S+) (.*?) ?\[
 func ParseAptSim(out []byte) AptSim {
 	var sim AptSim
 	sc := bufio.NewScanner(bytes.NewReader(out))
-	inKept := false
+	var list *[]string // the "The following …" list being read, if it's one we keep
 	for sc.Scan() {
 		line := sc.Text()
 		if strings.HasPrefix(line, "The following") {
-			inKept = strings.Contains(line, "kept back") || strings.Contains(line, "deferred due to phasing")
+			switch {
+			case strings.Contains(line, "kept back"):
+				list = &sim.KeptBack
+			case strings.Contains(line, "deferred due to phasing"):
+				list = &sim.Phased
+			default:
+				list = nil
+			}
 			continue
 		}
-		if inKept {
+		if list != nil {
 			if strings.HasPrefix(line, " ") {
-				sim.KeptBack = append(sim.KeptBack, strings.Fields(line)...)
+				*list = append(*list, strings.Fields(line)...)
 				continue
 			}
-			inKept = false
+			list = nil
 		}
 		m := instRe.FindStringSubmatch(line)
 		if m == nil {
@@ -64,6 +72,7 @@ func ParseAptSim(out []byte) AptSim {
 		sim.Upgrades = append(sim.Upgrades, u)
 	}
 	sort.Strings(sim.KeptBack)
+	sort.Strings(sim.Phased)
 	return sim
 }
 

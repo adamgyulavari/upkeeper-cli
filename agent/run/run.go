@@ -180,6 +180,16 @@ func (r *runner) skip(it protocol.Item, reason string, counts bool) {
 	}
 }
 
+// alreadySkipped reports whether an OS package is already in the skipped list.
+func (r *runner) alreadySkipped(pkg string) bool {
+	for _, s := range r.res.Skipped {
+		if s.Item.Layer == protocol.LayerOS && s.Item.Subject == pkg {
+			return true
+		}
+	}
+	return false
+}
+
 // skipCode skips an approved item with a risk code the dashboard can show.
 func (r *runner) skipCode(it protocol.Item, reason, code string) {
 	r.res.Skipped = append(r.res.Skipped, protocol.SkippedItem{Item: it, Reason: reason, Code: code})
@@ -546,6 +556,14 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 			imgItems = append(imgItems, planned{item: it, img: u})
 		}
 	}
+	// Packages apt leaves pending are listed with apt's reason; an approved
+	// one that is now held (or needs a held package) is listed that way,
+	// not as gone.
+	left := r.leftBehind()
+	leftPkg := map[string]bool{}
+	for _, s := range left {
+		leftPkg[s.Item.Subject] = true
+	}
 	var gone []string
 	for _, k := range r.job.Approved {
 		if !seen[k] {
@@ -554,7 +572,17 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 	}
 	sort.Strings(gone)
 	for _, k := range gone {
-		r.skip(parseKey(k), "No longer pending on this server: already updated, or a newer version replaced it.", true)
+		it := parseKey(k)
+		if it.Layer == protocol.LayerOS && leftPkg[it.Subject] {
+			continue
+		}
+		r.skip(it, "No longer pending on this server: already updated, or a newer version replaced it.", true)
+	}
+	for _, s := range left {
+		if r.alreadySkipped(s.Item.Subject) {
+			continue
+		}
+		r.skip(s.Item, s.Reason, false)
 	}
 	r.ev(protocol.StepPlan, protocol.StepOK, fmt.Sprintf("Plan: %d OS updates and %d image updates to apply, %d skipped.", len(osItems), len(imgItems), len(r.res.Skipped)),
 		"os", fmt.Sprint(len(osItems)), "images", fmt.Sprint(len(imgItems)))

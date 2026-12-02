@@ -195,12 +195,12 @@ func TestParseAptSim(t *testing.T) {
 		file            string
 		upgrades, isNew int
 		security, other int
-		kept            []string
+		kept, phased    []string
 		sample          collect.AptUpgrade
 	}{
 		{
 			file: "testdata/ubuntu2404/apt-get-s-upgrade.txt", upgrades: 20, isNew: 5, security: 10, other: 5,
-			kept: []string{"python3-distupgrade", "ubuntu-release-upgrader-core"},
+			phased: []string{"python3-distupgrade", "ubuntu-release-upgrader-core"},
 			sample: collect.AptUpgrade{Package: "libssl3t64", From: "3.0.13-0ubuntu3.4", To: "3.0.13-0ubuntu3.5",
 				Origins: []string{"Ubuntu:24.04/noble-updates", "Ubuntu:24.04/noble-security"}, Security: true},
 		},
@@ -238,6 +238,9 @@ func TestParseAptSim(t *testing.T) {
 			}
 			if !reflect.DeepEqual(sim.KeptBack, tt.kept) {
 				t.Errorf("kept=%v", sim.KeptBack)
+			}
+			if !reflect.DeepEqual(sim.Phased, tt.phased) {
+				t.Errorf("phased=%v", sim.Phased)
 			}
 		})
 	}

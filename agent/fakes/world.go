@@ -60,6 +60,15 @@ type World struct {
 	FreeMB            uint64
 	FailedUnits       []string
 	ComposeVersion    string
+
+	// KeptBack and Phased are what `apt-get -s upgrade` keeps back or
+	// defers; Candidates is package → newest version (apt-cache madison).
+	KeptBack, Phased []string
+	Candidates       map[string]string
+	// NeedsHeld is package → "dep (= version)" it needs: the install
+	// simulation reports it as an unmet dependency.
+	NeedsHeld map[string]string
+
 	// Installed is package → installed version (dpkg-query); filled from
 	// Apt's From when a package isn't listed.
 	Installed map[string]string
@@ -188,10 +197,12 @@ func (w *World) Plan(ctx context.Context) (protocol.Report, classify.Input) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	sys := protocol.System{OSID: "ubuntu", OSVersion: "24.04", OSCodename: "noble", Supported: true, KernelRunning: "6.8.0-49-generic"}
+	apt := collect.AptSim{Upgrades: append([]collect.AptUpgrade{}, w.Apt...),
+		KeptBack: append([]string{}, w.KeptBack...), Phased: append([]string{}, w.Phased...)}
 	in := classify.Input{
 		System:      sys,
 		Packages:    protocol.Packages{Held: append([]string{}, w.Held...)},
-		Apt:         collect.AptSim{Upgrades: append([]collect.AptUpgrade{}, w.Apt...)},
+		Apt:         apt,
 		Docker:      protocol.Docker{Installed: true, Family: "docker-ce", EngineVersion: "28.3.2", ComposeVersion: w.ComposeVersion},
 		DockerFacts: collect.DockerFacts{Reachable: true, EnginePackage: "docker-ce", Services: map[string]collect.ServiceFacts{}},
 	}
@@ -401,9 +412,13 @@ func (w *World) run(name string, args []string) ([]byte, error) {
 		w.Calls = append(w.Calls, "apt-get update")
 		return nil, w.AptUpdateErr
 	case name == "apt-get" && slices.Contains(args, "-s"):
-		var out, missing strings.Builder
+		var out, missing, unmet strings.Builder
 		for _, a := range args[len(args)-countPinned(args):] {
 			pkg, ver, _ := strings.Cut(a, "=")
+			if d, ok := w.NeedsHeld[pkg]; ok {
+				fmt.Fprintf(&unmet, " %s : Depends: %s but it is not going to be installed\n", pkg, d)
+				continue
+			}
 			if w.AptGone[pkg] {
 				fmt.Fprintf(&missing, "E: Version '%s' for '%s' was not found\n", ver, pkg)
 				continue
@@ -418,6 +433,9 @@ func (w *World) run(name string, args []string) ([]byte, error) {
 		}
 		for _, l := range w.AptSimExtra {
 			out.WriteString(l + "\n")
+		}
+		if unmet.Len() > 0 {
+			return []byte("The following packages have unmet dependencies:\n" + unmet.String()), errors.New("apt-get: exit status 100: E: Unable to correct problems, you have held broken packages.")
 		}
 		if missing.Len() > 0 {
 			return []byte(out.String()), fmt.Errorf("apt-get: exit status 100: %s", missing.String())
@@ -445,6 +463,14 @@ func (w *World) run(name string, args []string) ([]byte, error) {
 		}
 		w.Apt = keep
 		return nil, nil
+	case name == "apt-cache":
+		var out strings.Builder
+		for _, p := range args[len(host.AptNoCache)+1:] {
+			if v := w.Candidates[p]; v != "" {
+				fmt.Fprintf(&out, "%10s | %s | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages\n", p, v)
+			}
+		}
+		return []byte(out.String()), nil
 	case name == "dpkg-query":
 		var out strings.Builder
 		for _, p := range args[2:] {
