@@ -68,6 +68,9 @@ type World struct {
 	// NeedsHeld is package → "dep (= version)" it needs: the install
 	// simulation reports it as an unmet dependency.
 	NeedsHeld map[string]string
+	// AlsoUpgrades is package → version that a successful install also
+	// upgrades, as apt does when a planned package needs a kept-back one.
+	AlsoUpgrades map[string]string
 
 	// Installed is package → installed version (dpkg-query); filled from
 	// Apt's From when a package isn't listed.
@@ -462,6 +465,9 @@ func (w *World) run(name string, args []string) ([]byte, error) {
 			}
 		}
 		w.Apt = keep
+		for p, v := range w.AlsoUpgrades {
+			w.Installed[p] = v
+		}
 		return nil, nil
 	case name == "apt-cache":
 		var out strings.Builder

@@ -2,6 +2,7 @@ package run
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -19,7 +20,7 @@ const (
 )
 
 func reasonHeld(pkg string) string {
-	return "Held with apt-mark hold on this server. Run `apt-mark unhold " + pkg + "` if you want it updated."
+	return "Held with apt-mark hold on this server. Run apt-mark unhold " + pkg + " if you want it updated."
 }
 
 func reasonNeedsHeld(dep, ver string) string {
@@ -38,7 +39,9 @@ func reasonNeedsHeld(dep, ver string) string {
 // apt-cache madison for the new ones and, for packages that are kept back
 // without being held themselves, apt's simulation of installing them, whose
 // error names the held package they need.
-func (r *runner) leftBehind() []protocol.SkippedItem {
+//
+// A package in this run's plan is never listed: the run installs it.
+func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
 	held := map[string]bool{}
 	for _, h := range r.report.Packages.Held {
 		held[h] = true
@@ -47,7 +50,7 @@ func (r *runner) leftBehind() []protocol.SkippedItem {
 	var pkgs []string
 	seen := map[string]bool{}
 	add := func(p string, ph bool) {
-		if seen[p] || host.IsDockerFamily(p) {
+		if seen[p] || planned[p] || host.IsDockerFamily(p) {
 			return
 		}
 		seen[p] = true
@@ -114,8 +117,63 @@ func (r *runner) leftBehind() []protocol.SkippedItem {
 	return res
 }
 
+// recheckLeftBehind drops from the record the left-behind packages that this
+// run's OS step upgraded after all (apt can pull a kept-back package in as
+// a dependency of a planned one). It reads the installed versions again
+// (read-only) and keeps a package listed only while its version is the one
+// it had at planning. If the versions can't be read, the list stays as it is.
+func (r *runner) recheckLeftBehind() {
+	if len(r.left) == 0 {
+		return
+	}
+	var names []string
+	for p := range r.left {
+		names = append(names, p)
+	}
+	sort.Strings(names)
+	now, err := r.installedNames(names)
+	if err != nil {
+		return
+	}
+	upgraded := func(s protocol.SkippedItem) bool {
+		if s.Item.Layer != protocol.LayerOS {
+			return false
+		}
+		from, ok := r.left[s.Item.Subject]
+		if !ok || s.Reason != from.reason {
+			return false
+		}
+		v := now[s.Item.Subject].version
+		if v == "" {
+			return false
+		}
+		if from.version != "" {
+			return v != from.version
+		}
+		return s.Item.To != "" && v == s.Item.To
+	}
+	r.res.Skipped = slices.DeleteFunc(r.res.Skipped, upgraded)
+}
+
+// queryable keeps the names apt-cache madison and dpkg-query accept (the
+// allowlist's own check). Others, such as multiarch names (libfoo:i386),
+// are still listed, without versions, and don't cost the rest theirs.
+func queryable(names []string) []string {
+	var res []string
+	for _, n := range names {
+		if host.Allowed("apt-cache", append(append([]string{}, host.AptNoCache...), "madison", n)) == nil {
+			res = append(res, n)
+		}
+	}
+	return res
+}
+
 // installedNames reads the installed versions of package names.
 func (r *runner) installedNames(names []string) (map[string]pkgState, error) {
+	names = queryable(names)
+	if len(names) == 0 {
+		return map[string]pkgState{}, nil
+	}
 	pkgs := make([]host.PkgVersion, len(names))
 	for i, n := range names {
 		pkgs[i] = host.PkgVersion{Name: n}
@@ -126,6 +184,10 @@ func (r *runner) installedNames(names []string) (map[string]pkgState, error) {
 // candidates returns the newest version apt knows for each package
 // (apt-cache madison lists the newest first).
 func (r *runner) candidates(pkgs []string) map[string]string {
+	pkgs = queryable(pkgs)
+	if len(pkgs) == 0 {
+		return map[string]string{}
+	}
 	args := append(append([]string{}, host.AptNoCache...), "madison")
 	out, _ := r.e.Runner.Run(r.ctx, "apt-cache", append(args, pkgs...)...)
 	res := map[string]string{}

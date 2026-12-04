@@ -130,3 +130,73 @@ func TestLeftBehindSkipsDockerPackages(t *testing.T) {
 		t.Errorf("%+v", res.Skipped)
 	}
 }
+
+// A package apt kept back at planning but upgraded during the run (pulled
+// in by a planned package) isn't listed as left behind after a real run.
+// A dry run changes nothing, so it keeps the planning-time list.
+func TestLeftBehindUpgradedByTheRunIsNotListed(t *testing.T) {
+	for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
+		t.Run(string(mode), func(t *testing.T) {
+			ev := setup(t)
+			fieldTestApt(ev)
+			ev.w.AlsoUpgrades = map[string]string{"ubuntu-advantage-tools": "32.3"}
+			res := ev.run(ev.job(mode, opensslKey))
+			if res.Outcome != protocol.OutcomeDone {
+				t.Fatalf("outcome %s: %+v", res.Outcome, res)
+			}
+			got := skipReason(res, "ubuntu-advantage-tools")
+			if mode == protocol.ModeDryRun && !strings.HasPrefix(got, "Needs packages to be added or removed") {
+				t.Errorf("dry run: %q in %+v", got, res.Skipped)
+			}
+			if mode == protocol.ModeAuto && got != "" {
+				t.Errorf("upgraded by the run but listed: %q", got)
+			}
+			// The ones still pending stay listed.
+			for _, p := range []string{"libglib2.0-0t64", "libglib2.0-bin", "gir1.2-glib-2.0", "linux-base"} {
+				if skipReason(res, p) == "" {
+					t.Errorf("%s not listed: %+v", p, res.Skipped)
+				}
+			}
+		})
+	}
+}
+
+// A package that is in the plan and also in apt's kept-back list is
+// applied and listed once, as planned, never also as left behind.
+func TestPlannedPackageIsNotLeftBehind(t *testing.T) {
+	ev := setup(t)
+	ev.w.KeptBack = []string{"openssl"}
+	ev.w.Candidates = map[string]string{"openssl": "3.0.13-0ubuntu3.5"}
+	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
+	if r := skipReason(res, "openssl"); r != "" {
+		t.Errorf("openssl skipped: %q", r)
+	}
+	if len(res.Applied) != 1 || res.Applied[0].Subject != "openssl" {
+		t.Errorf("applied %+v", res.Applied)
+	}
+}
+
+// A name the queries can't take (multiarch) is listed without versions and
+// doesn't cost the other packages theirs.
+func TestLeftBehindMultiarchName(t *testing.T) {
+	ev := setup(t)
+	ev.w.KeptBack = []string{"libfoo1", "libfoo1:i386"}
+	ev.w.Installed["libfoo1"] = "1.0"
+	ev.w.Candidates = map[string]string{"libfoo1": "1.1"}
+	res := ev.run(ev.job(protocol.ModeDryRun, opensslKey))
+	var foo, multi *protocol.SkippedItem
+	for i, s := range res.Skipped {
+		switch s.Item.Subject {
+		case "libfoo1":
+			foo = &res.Skipped[i]
+		case "libfoo1:i386":
+			multi = &res.Skipped[i]
+		}
+	}
+	if foo == nil || foo.Item.From != "1.0" || foo.Item.To != "1.1" {
+		t.Errorf("libfoo1: %+v", foo)
+	}
+	if multi == nil || multi.Item.From != "" || multi.Item.To != "" {
+		t.Errorf("libfoo1:i386: %+v", multi)
+	}
+}
