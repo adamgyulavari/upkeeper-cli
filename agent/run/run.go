@@ -518,7 +518,7 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 				continue
 			}
 			if it.From != "" && !host.ValidPinned(host.PkgVersion{Name: it.Subject, Version: it.To}) {
-				r.skip(it, "Its name or version ends in a character apt would read as an instruction, so it's left for a supervised run.", true)
+				r.skip(it, "Its name or version ends in a character apt would read as an instruction, so it's left to you.", true)
 				continue
 			}
 			osItems = append(osItems, planned{item: it})
@@ -895,7 +895,7 @@ func (r *runner) simulate(pkgs []host.PkgVersion, allowed map[string]bool) ([]ho
 			}
 		}
 		if len(removed) > 0 {
-			return pkgs, dropped, fmt.Sprintf("apt would remove %s to do this upgrade, so it waits for a supervised run.", strings.Join(removed, ", "))
+			return pkgs, dropped, fmt.Sprintf("apt would remove %s to do this upgrade, so it's left to you for now.", strings.Join(removed, ", "))
 		}
 		if len(extra) > 0 {
 			return pkgs, dropped, fmt.Sprintf("apt would also change %s, which isn't in the plan, so it waits.", strings.Join(extra, ", "))

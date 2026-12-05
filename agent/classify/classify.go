@@ -226,7 +226,7 @@ func Items(in Input) []protocol.Item {
 			it := osItem(in.System, u)
 			if src := thirdPartyOrigin(in.System, u.Origins); src != "" {
 				it.Decision = protocol.Flagged
-				it.Reason = fmt.Sprintf("Comes from a package source outside %s (%s), so it waits for a supervised run.", osName(in.System), src)
+				it.Reason = fmt.Sprintf("Comes from a package source outside %s (%s), so it's left to you for now.", osName(in.System), src)
 			}
 			add(it)
 		}
@@ -320,10 +320,10 @@ func kernelItem(in Input, pkgs []collect.AptUpgrade, held map[string]bool) (prot
 		it.Reason = fmt.Sprintf("This server uses %s. A new kernel can boot without them, so kernel updates are held here and reported only.", what)
 	case in.Settings.SupervisedReboots:
 		it.Decision = protocol.Flagged
-		it.Reason = "A new kernel needs a reboot, and this server is set to reboot only in a supervised run."
+		it.Reason = "A new kernel needs a reboot, and this server is set to keep reboots out of automatic runs, so it's left to you."
 	case kernelThirdParty(in.System, pkgs) != "":
 		it.Decision = protocol.Flagged
-		it.Reason = fmt.Sprintf("The new kernel comes from a package source outside %s (%s), so it waits for a supervised run.", osName(in.System), kernelThirdParty(in.System, pkgs))
+		it.Reason = fmt.Sprintf("The new kernel comes from a package source outside %s (%s), so it's left to you for now.", osName(in.System), kernelThirdParty(in.System, pkgs))
 	default:
 		it.Decision = protocol.Auto
 		it.Reason = "New kernel. Automatic runs install it; it's used from the next reboot, which this version leaves to you."
@@ -393,7 +393,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 			it.Reason = fmt.Sprintf("Patch release within Docker %d.%d. This version doesn't update Docker Engine yet; it's shown so you can plan for it.", cur.Nums[0], minorOf(cur))
 		default:
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("Docker %s → %s is a %s upgrade. Upgrades like this have broken working setups before, so it waits for a supervised run.", d.EngineVersion, to, change)
+			it.Reason = fmt.Sprintf("Docker %s → %s is a %s upgrade. Upgrades like this have broken working setups before, so it's left to you for now.", d.EngineVersion, to, change)
 		}
 		items = append(items, it)
 	}
@@ -436,7 +436,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 				it.Decision, it.Reason = protocol.Never, "Held with apt-mark hold, so upkeeper.sh leaves it alone."
 			case ok1 && ok2 && versions.Diff(ft, tt) == versions.Major:
 				it.Decision = protocol.Flagged
-				it.Reason = fmt.Sprintf("%s %s → %s is a major upgrade of a part every container runs on, so it waits for a supervised run.", u.Package, from, to)
+				it.Reason = fmt.Sprintf("%s %s → %s is a major upgrade of a part every container runs on, so it's left to you for now.", u.Package, from, to)
 			default:
 				it.Decision = protocol.Auto
 				it.Reason = fmt.Sprintf("Update to %s, installed with Docker in the weekly run. If containers don't come back, the previous version is reinstalled.", u.Package)
@@ -473,7 +473,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 				it.Decision, it.Reason = protocol.Flagged, noteReason(n, "Compose "+composeTo)
 			case tv.Nums[0] != cv.Nums[0]:
 				it.Decision = protocol.Flagged
-				it.Reason = fmt.Sprintf("Compose %d → %d is a major upgrade and can change how compose files are read, so it waits for a supervised run.", cv.Nums[0], tv.Nums[0])
+				it.Reason = fmt.Sprintf("Compose %d → %d is a major upgrade and can change how compose files are read, so it's left to you for now.", cv.Nums[0], tv.Nums[0])
 			default:
 				it.Decision = protocol.Auto
 				it.Reason = fmt.Sprintf("%s update within Compose %d, installed with Docker in the weekly run.", capitalize(versions.Diff(cv, tv).String()), cv.Nums[0])
@@ -501,11 +501,11 @@ func capitalize(s string) string {
 func noteReason(n ReleaseNote, what string) string {
 	switch {
 	case n.Migration:
-		return fmt.Sprintf("The release notes for %s mention a database or storage migration, which can't be undone automatically. It waits for a supervised run.", what)
+		return fmt.Sprintf("The release notes for %s mention a database or storage migration, which can't be undone automatically. It's left to you for now.", what)
 	case n.ManualSteps:
-		return fmt.Sprintf("The release notes for %s ask for manual steps, so it waits for a supervised run.", what)
+		return fmt.Sprintf("The release notes for %s ask for manual steps, so it's left to you for now.", what)
 	default:
-		return fmt.Sprintf("The release notes for %s list breaking changes, so it waits for a supervised run.", what)
+		return fmt.Sprintf("The release notes for %s list breaking changes, so it's left to you for now.", what)
 	}
 }
 
@@ -551,13 +551,13 @@ func imageItems(in Input, note func(protocol.Layer, string, string) ReleaseNote)
 			continue // Coolify-managed containers are Coolify's job
 		case len(f.ImageComposeLabels) > 0:
 			it.Decision = protocol.Flagged
-			it.Reason = "Its image sets Docker Compose labels itself, so upkeeper.sh can't confirm which compose files this container belongs to. It waits for a supervised run."
+			it.Reason = "Its image sets Docker Compose labels itself, so upkeeper.sh can't confirm which compose files this container belongs to. It's left to you for now."
 		case f.Policy == "supervised":
 			it.Decision = protocol.Flagged
-			it.Reason = "Labelled upkeeper.policy=supervised, so every update to it waits for a supervised run."
+			it.Reason = "Labelled upkeeper.policy=supervised, so every update to it is left to you."
 		case n.Migration && hostData:
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("The release notes mention a migration, and this service keeps data on the host (%s). Swapping the image back can't undo a migration, so it waits for a supervised run.", strings.Join(s.HostPathMounts, ", "))
+			it.Reason = fmt.Sprintf("The release notes mention a migration, and this service keeps data on the host (%s). Swapping the image back can't undo a migration, so it's left to you for now.", strings.Join(s.HostPathMounts, ", "))
 		case n.Breaking || n.ManualSteps || n.Migration:
 			it.Decision = protocol.Flagged
 			it.Reason = noteReason(n, it.To)
@@ -566,19 +566,19 @@ func imageItems(in Input, note func(protocol.Layer, string, string) ReleaseNote)
 			it.Reason = familyReason(u)
 		case stateful && u.Change == versions.Minor:
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("%s → %s is a minor release of a service that keeps data (%s). A minor release can change how data is stored, and putting the old image back can't undo that, so it waits for a supervised run.", u.FromTag, u.ToTag, why)
+			it.Reason = fmt.Sprintf("%s → %s is a minor release of a service that keeps data (%s). A minor release can change how data is stored, and putting the old image back can't undo that, so it's left to you for now.", u.FromTag, u.ToTag, why)
 		case u.Change == versions.Minor && minorIsMajor(f.Ref.Repo, u.FromTag):
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("%s → %s. For this image the second number is a new release line (a distribution or language version), not a small step, so it waits for a supervised run.", u.FromTag, u.ToTag)
+			it.Reason = fmt.Sprintf("%s → %s. For this image the second number is a new release line (a distribution or language version), not a small step, so it's left to you for now.", u.FromTag, u.ToTag)
 		case hostData && f.Policy != "auto-minor" && u.Change == versions.Minor:
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("%s → %s is a minor release of a service that writes data on the host (%s). A new version may change that data when it starts, and putting the old image back can't undo that, so it waits for a supervised run. Label the service upkeeper.policy=auto-minor to allow minor releases automatically.", u.FromTag, u.ToTag, strings.Join(s.HostPathMounts, ", "))
+			it.Reason = fmt.Sprintf("%s → %s is a minor release of a service that writes data on the host (%s). A new version may change that data when it starts, and putting the old image back can't undo that, so it's left to you for now. Label the service upkeeper.policy=auto-minor to allow minor releases automatically.", u.FromTag, u.ToTag, strings.Join(s.HostPathMounts, ", "))
 		case stateful && u.NewDigest && floatsOverMinors(f.Ref.Repo, u.FromTag):
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("A new image under %s may be a newer minor or major release of a service that keeps data (%s). Putting the old image back can't undo a data migration, so it waits for a supervised run. Pin a version tag to get automatic patch updates.", u.FromTag, why)
+			it.Reason = fmt.Sprintf("A new image under %s may be a newer minor or major release of a service that keeps data (%s). Putting the old image back can't undo a data migration, so it's left to you for now. Pin a version tag to get automatic patch updates.", u.FromTag, why)
 		case hostData && f.Policy != "auto-minor" && u.NewDigest && floatsOverMinors(f.Ref.Repo, u.FromTag):
 			it.Decision = protocol.Flagged
-			it.Reason = fmt.Sprintf("A new image under %s may be a newer minor or major release, and this service writes data on the host (%s). Putting the old image back can't undo changes a new version makes to that data, so it waits for a supervised run. Pin a version tag to get automatic patch updates, or label the service upkeeper.policy=auto-minor.", u.FromTag, strings.Join(s.HostPathMounts, ", "))
+			it.Reason = fmt.Sprintf("A new image under %s may be a newer minor or major release, and this service writes data on the host (%s). Putting the old image back can't undo changes a new version makes to that data, so it's left to you for now. Pin a version tag to get automatic patch updates, or label the service upkeeper.policy=auto-minor.", u.FromTag, strings.Join(s.HostPathMounts, ", "))
 		case u.NewDigest:
 			it.Decision = protocol.Auto
 			it.Reason = fmt.Sprintf("New image published under the same tag (%s). Pulled in the weekly run; if the service doesn't come back healthy, the previous image is put back.", u.FromTag)
@@ -586,9 +586,9 @@ func imageItems(in Input, note func(protocol.Layer, string, string) ReleaseNote)
 			it.Decision = protocol.Flagged
 			ft, _ := versions.ParseTag(u.FromTag)
 			if len(ft.Nums) > 0 && ft.Nums[0] == 0 {
-				it.Reason = fmt.Sprintf("%s → %s. Below version 1.0 a minor release can change anything, so it's treated as a major upgrade and waits for a supervised run.", u.FromTag, u.ToTag)
+				it.Reason = fmt.Sprintf("%s → %s. Below version 1.0 a minor release can change anything, so it's treated as a major upgrade and is left to you for now.", u.FromTag, u.ToTag)
 			} else {
-				it.Reason = fmt.Sprintf("%s → %s is a major version. Major versions often change config or data formats, so it waits for a supervised run.", u.FromTag, u.ToTag)
+				it.Reason = fmt.Sprintf("%s → %s is a major version. Major versions often change config or data formats, so it's left to you for now.", u.FromTag, u.ToTag)
 			}
 		default:
 			it.Decision = protocol.Auto
@@ -664,12 +664,12 @@ func familyReason(u discover.ImageUpdate) string {
 				name = a.Word
 			}
 			if databases[name] {
-				return fmt.Sprintf("%s → %s also moves %s %d → %d, which needs a data migration, so it waits for a supervised run.", u.FromTag, u.ToTag, name, a.Major, b.Major)
+				return fmt.Sprintf("%s → %s also moves %s %d → %d, which needs a data migration, so it's left to you for now.", u.FromTag, u.ToTag, name, a.Major, b.Major)
 			}
-			return fmt.Sprintf("%s → %s also moves %s %d → %d inside the image, a major upgrade, so it waits for a supervised run.", u.FromTag, u.ToTag, name, a.Major, b.Major)
+			return fmt.Sprintf("%s → %s also moves %s %d → %d inside the image, a major upgrade, so it's left to you for now.", u.FromTag, u.ToTag, name, a.Major, b.Major)
 		}
 	}
-	return fmt.Sprintf("%s → %s changes the tag's suffix (%s), so it waits for a supervised run.", u.FromTag, u.ToTag, u.FamilyChange)
+	return fmt.Sprintf("%s → %s changes the tag's suffix (%s), so it's left to you for now.", u.FromTag, u.ToTag, u.FamilyChange)
 }
 
 func shortDigest(d string) string {

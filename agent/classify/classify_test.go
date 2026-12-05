@@ -113,7 +113,7 @@ func TestScopeRows(t *testing.T) {
 				in.Apt = apt(collect.AptUpgrade{Package: "linux-image-6.8.0-50-generic", To: "6.8.0-50.51"})
 				return in
 			},
-			want: []want{{protocol.LayerKernel, "kernel", "", protocol.Flagged, "supervised run", false}},
+			want: []want{{protocol.LayerKernel, "kernel", "", protocol.Flagged, "keep reboots out of automatic runs", false}},
 		},
 		{
 			row:  "Docker Engine patch release → auto with L2",

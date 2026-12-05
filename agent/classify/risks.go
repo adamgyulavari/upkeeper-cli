@@ -135,7 +135,7 @@ func Risks(in Input) []protocol.Risk {
 		latest := in.DockerVers.UpstreamLatest
 		msg := fmt.Sprintf("Docker %s is out of upstream support and no longer gets fixes.", d.EngineVersion)
 		if latest != "" {
-			msg = fmt.Sprintf("Docker %s is out of upstream support and no longer gets fixes; the newest is %s. Getting there is a major upgrade, done in a supervised run.", d.EngineVersion, latest)
+			msg = fmt.Sprintf("Docker %s is out of upstream support and no longer gets fixes; the newest is %s. Getting there is a major upgrade, which is left to you for now.", d.EngineVersion, latest)
 		}
 		if d.Family == "docker.io" {
 			msg += " This server uses the distro's docker.io package, which may still get security patches from the distro."
