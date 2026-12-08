@@ -477,6 +477,10 @@ func parseKey(k string) protocol.Item {
 	return it
 }
 
+// notComposeReason is why images of containers outside a Compose project
+// are never updated.
+const notComposeReason = "These containers aren't part of a Compose project, so upkeeper.sh leaves their images alone."
+
 func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 	r.step(protocol.StepPlan)
 	r.ev(protocol.StepPlan, protocol.StepStart, "Planning: looking for updates again on this server.")
@@ -515,6 +519,14 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 			}
 			continue
 		}
+		if it.Layer == protocol.LayerImage && strings.HasPrefix(it.Subject, collect.StandaloneProject+"/") {
+			// The reason that decides comes first: these are never updated,
+			// however old the image, so they're never in the plan either.
+			if ok || it.Decision == protocol.Auto {
+				r.skip(it, notComposeReason, false)
+			}
+			continue
+		}
 		if it.Decision != protocol.Auto {
 			if ok {
 				r.skip(it, "upkeeper.sh now rates this "+string(it.Decision)+": "+it.Reason, true)
@@ -528,7 +540,9 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 			continue
 		}
 		if !ok {
-			r.skip(it, "Not approved for automatic runs in the dashboard.", false)
+			// The dashboard approves every auto item of the report it had,
+			// so an auto item missing from the list is newer than that report.
+			r.skip(it, "Not in the dashboard's last report when this run was started; it's included next time.", false)
 			continue
 		}
 		switch it.Layer {
@@ -1090,7 +1104,7 @@ func (r *runner) imageStep(items []planned) {
 			skipAll(fmt.Sprintf("Docker Compose %s is too old for safe image updates (needs 2.20 or newer).", r.report.Docker.ComposeVersion))
 			continue
 		case name == collect.StandaloneProject:
-			skipAll("These containers aren't part of a Compose project, so upkeeper.sh leaves their images alone.")
+			skipAll(notComposeReason)
 			continue
 		}
 		if len(r.before.Project(name)) == 0 {
