@@ -523,7 +523,7 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 		}
 		if it.Layer == protocol.LayerDocker {
 			if ok {
-				r.skip(it, "This agent version doesn't update Docker Engine yet, so Docker stays as it is.", true)
+				r.skip(it, "This agent version doesn't update Docker Engine yet, so Docker stays as it is."+r.newerDocker(it), true)
 			}
 			continue
 		}
@@ -575,7 +575,7 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 			inPlan[p.item.Subject] = true
 		}
 	}
-	left := r.leftBehind(inPlan)
+	left, keptTP := r.leftBehind(inPlan)
 	isLeft := map[string]bool{}
 	for _, s := range left {
 		isLeft[s.Item.Subject] = true
@@ -603,6 +603,9 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 			r.left = map[string]leftPkg{}
 		}
 		r.left[s.Item.Subject] = leftPkg{version: s.Item.From, reason: s.Reason}
+	}
+	for _, s := range r.thirdParty(keptTP) {
+		r.skip(s.Item, s.Reason, false)
 	}
 	r.ev(protocol.StepPlan, protocol.StepOK, fmt.Sprintf("Plan: %d OS updates and %d image updates to apply, %d skipped.", len(osItems), len(imgItems), len(r.res.Skipped)),
 		"os", fmt.Sprint(len(osItems)), "images", fmt.Sprint(len(imgItems)))
