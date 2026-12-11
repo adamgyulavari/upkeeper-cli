@@ -13,6 +13,21 @@ import (
 // text shown to users may promise one. This scans the string literals of the
 // packages that write reasons and risk messages.
 func TestNoUserTextPromisesSupervisedRun(t *testing.T) {
+	noUserText(t, "supervised run", "mentions a supervised run")
+}
+
+// M1 doesn't update Docker's packages and has no Docker undo (that's L2,
+// in M2), so no reason may say they're installed in a run or put back
+// when containers don't come back (PW-4).
+func TestNoUserTextPromisesDockerUndo(t *testing.T) {
+	noUserText(t, "previous version is reinstalled", "promises a Docker undo")
+	noUserText(t, "installed with docker", "promises a Docker update")
+}
+
+// noUserText fails for every string literal in the packages that write
+// reasons and risk messages that contains phrase (case-insensitive).
+func noUserText(t *testing.T, phrase, what string) {
+	t.Helper()
 	var files []string
 	for _, pattern := range []string{"*.go", "../run/*.go"} {
 		m, err := filepath.Glob(pattern)
@@ -34,8 +49,8 @@ func TestNoUserTextPromisesSupervisedRun(t *testing.T) {
 		checked++
 		ast.Inspect(file, func(n ast.Node) bool {
 			lit, ok := n.(*ast.BasicLit)
-			if ok && lit.Kind == token.STRING && strings.Contains(strings.ToLower(lit.Value), "supervised run") {
-				t.Errorf("%s: user-facing text mentions a supervised run: %s", fset.Position(lit.Pos()), lit.Value)
+			if ok && lit.Kind == token.STRING && strings.Contains(strings.ToLower(lit.Value), phrase) {
+				t.Errorf("%s: user-facing text %s: %s", fset.Position(lit.Pos()), what, lit.Value)
 			}
 			return true
 		})
