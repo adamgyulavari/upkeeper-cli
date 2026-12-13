@@ -57,7 +57,7 @@ func (r *runner) thirdParty(kept []thirdPartyPkg) []protocol.SkippedItem {
 	for _, n := range names {
 		repo := repos[n]
 		if repo == "" {
-			repo = pkgs[n].label
+			repo = labelName(pkgs[n].label)
 		}
 		if repo == "" {
 			repo = "unknown repository"
@@ -71,12 +71,51 @@ func (r *runner) thirdParty(kept []thirdPartyPkg) []protocol.SkippedItem {
 	sort.Strings(repoNames)
 	var res []protocol.SkippedItem
 	for _, repo := range repoNames {
-		why := fmt.Sprintf("From a third-party repository (%s): %s. upkeeper.sh only updates %s's own packages.",
-			repo, strings.Join(byRepo[repo], ", "), classify.DistroName(r.in.System))
+		why := repoLine(repo, byRepo[repo], classify.DistroName(r.in.System))
 		it := protocol.Item{Layer: protocol.LayerOS, Subject: repo, Decision: protocol.Never, Reason: why}
 		res = append(res, protocol.SkippedItem{Item: it, Reason: why})
 	}
 	return res
+}
+
+// maxRepoLine is the most a repository line may take, in bytes. The control
+// plane keeps 1000 bytes of a reason; staying well under keeps the closing
+// sentence and the count of the packages left unnamed.
+const maxRepoLine = 900
+
+// repoLine is the skipped reason for one repository. It names its packages
+// while the line stays within maxRepoLine, then says how many more there
+// are: "… and 37 more".
+func repoLine(repo string, names []string, distro string) string {
+	head := fmt.Sprintf("From a third-party repository (%s): ", repo)
+	tail := fmt.Sprintf(". upkeeper.sh only updates %s's own packages.", distro)
+	line := head + strings.Join(names, ", ") + tail
+	if len(line) <= maxRepoLine {
+		return line
+	}
+	for n := len(names) - 1; n >= 1; n-- {
+		more := fmt.Sprintf(" … and %d more", len(names)-n)
+		line = head + strings.Join(names[:n], ", ") + more + tail
+		if len(line) <= maxRepoLine {
+			return line
+		}
+	}
+	return head + fmt.Sprintf("%d packages", len(names)) + tail
+}
+
+// labelName is apt's origin label as a repository name, if it's plain text.
+// The repository writes its label itself, so it gets the same kind of check
+// as a URL host: letters, digits, spaces and ".-_:", at most 100 characters.
+func labelName(label string) string {
+	if label == "" || len(label) > 100 {
+		return ""
+	}
+	for _, c := range label {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune(" .-_:", c)) {
+			return ""
+		}
+	}
+	return label
 }
 
 // originLabel is the label of a package's first third-party origin

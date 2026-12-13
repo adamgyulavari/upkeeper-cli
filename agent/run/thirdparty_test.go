@@ -105,3 +105,35 @@ func TestDockerLineNamesNewerMajor(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// Without a URL from madison, apt's origin label names the repository, but
+// only when it's plain text: the repository writes the label itself.
+func TestThirdPartyLabelFallbackIsChecked(t *testing.T) {
+	ev := setup(t)
+	ev.w.Apt = append(ev.w.Apt,
+		collect.AptUpgrade{Package: "plainpkg", From: "1.0", To: "1.1", Origins: []string{"Example Repo:noble"}},
+		collect.AptUpgrade{Package: "oddpkg", From: "1.0", To: "1.1", Origins: []string{"Odd <b>repo</b>:noble"}},
+	)
+	// Local repositories: madison names a file: URL, which has no host.
+	ev.w.Repos = map[string]string{"plainpkg": "file:/srv/repo ./", "oddpkg": "file:/srv/odd ./"}
+	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
+	want := map[string]string{
+		"Example Repo":       "From a third-party repository (Example Repo): plainpkg. upkeeper.sh only updates Ubuntu's own packages.",
+		"unknown repository": "From a third-party repository (unknown repository): oddpkg. upkeeper.sh only updates Ubuntu's own packages.",
+	}
+	for repo, why := range want {
+		i := slices.IndexFunc(res.Skipped, func(s protocol.SkippedItem) bool { return s.Item.Subject == repo })
+		if i < 0 {
+			t.Errorf("no line for %s: %+v", repo, res.Skipped)
+			continue
+		}
+		if res.Skipped[i].Reason != why {
+			t.Errorf("%s:\n got %q\nwant %q", repo, res.Skipped[i].Reason, why)
+		}
+	}
+	for _, s := range res.Skipped {
+		if strings.Contains(s.Reason, "<b>") {
+			t.Errorf("label reached the record: %q", s.Reason)
+		}
+	}
+}
