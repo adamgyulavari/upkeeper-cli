@@ -97,6 +97,27 @@ func DistroOrigin(sys protocol.System, origin string) bool {
 	return false
 }
 
+// ThirdPartyOrigin returns the first of a package's apt origins that isn't
+// the distribution's own archive ("an unknown package source" when apt
+// named none), or "" when the package is the distribution's.
+func ThirdPartyOrigin(sys protocol.System, origins []string) string {
+	return thirdPartyOrigin(sys, origins)
+}
+
+// DistroName is "Ubuntu" or "Debian" (the OS ID otherwise), for "only
+// updates Ubuntu's own packages".
+func DistroName(sys protocol.System) string {
+	switch sys.OSID {
+	case "ubuntu":
+		return "Ubuntu"
+	case "debian":
+		return "Debian"
+	case "":
+		return "the distribution"
+	}
+	return sys.OSID
+}
+
 func thirdPartyOrigin(sys protocol.System, origins []string) string {
 	if len(origins) == 0 {
 		return "an unknown package source"
@@ -439,7 +460,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 				it.Reason = fmt.Sprintf("%s %s → %s is a major upgrade of a part every container runs on, so it's left to you for now.", u.Package, from, to)
 			default:
 				it.Decision = protocol.Auto
-				it.Reason = fmt.Sprintf("Update to %s, installed with Docker in the weekly run. If containers don't come back, the previous version is reinstalled.", u.Package)
+				it.Reason = fmt.Sprintf("Update to %s, which comes with Docker Engine. This version doesn't update Docker's packages yet; it's shown so you can plan for it.", u.Package)
 			}
 			items = append(items, it)
 		}
@@ -476,7 +497,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 				it.Reason = fmt.Sprintf("Compose %d → %d is a major upgrade and can change how compose files are read, so it's left to you for now.", cv.Nums[0], tv.Nums[0])
 			default:
 				it.Decision = protocol.Auto
-				it.Reason = fmt.Sprintf("%s update within Compose %d, installed with Docker in the weekly run.", capitalize(versions.Diff(cv, tv).String()), cv.Nums[0])
+				it.Reason = fmt.Sprintf("%s update within Compose %d. This version doesn't update Docker's packages yet; it's shown so you can plan for it.", capitalize(versions.Diff(cv, tv).String()), cv.Nums[0])
 			}
 			items = append(items, it)
 		}

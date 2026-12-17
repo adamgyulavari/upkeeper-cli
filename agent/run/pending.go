@@ -41,7 +41,11 @@ func reasonNeedsHeld(dep, ver string) string {
 // error names the held package they need.
 //
 // A package in this run's plan is never listed: the run installs it.
-func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
+//
+// Kept-back packages from a third-party repository aren't listed with apt's
+// reason: they're returned separately, for thirdParty's line per
+// repository, since that is what decides they're left alone.
+func (r *runner) leftBehind(planned map[string]bool) ([]protocol.SkippedItem, []thirdPartyPkg) {
 	held := map[string]bool{}
 	for _, h := range r.report.Packages.Held {
 		held[h] = true
@@ -49,8 +53,16 @@ func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
 	phased := map[string]bool{}
 	var pkgs []string
 	seen := map[string]bool{}
+	var docker []string
 	add := func(p string, ph bool) {
-		if seen[p] || planned[p] || host.IsDockerFamily(p) {
+		if seen[p] || planned[p] {
+			return
+		}
+		if host.IsDockerFamily(p) {
+			if !ph && !held[p] {
+				docker = append(docker, p)
+			}
+			seen[p] = true
 			return
 		}
 		seen[p] = true
@@ -63,8 +75,10 @@ func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
 	for _, p := range r.in.Apt.Phased {
 		add(p, true)
 	}
+	sort.Strings(docker)
+	tp := r.dockerRepoPkgs(docker)
 	if len(pkgs) == 0 {
-		return nil
+		return nil, tp
 	}
 	sort.Strings(pkgs)
 
@@ -87,6 +101,7 @@ func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
 		}
 	}
 	needs := map[string][2]string{}
+	kept := map[string]thirdPartyPkg{}
 	if len(probe) > 0 {
 		out, err := r.e.Runner.Run(r.ctx, "apt-get", host.AptSimInstallArgs(probe)...)
 		text := string(out)
@@ -94,10 +109,19 @@ func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
 			text += "\n" + err.Error()
 		}
 		needs = unmetDepends(text)
+		names := make([]string, len(probe))
+		for i, pv := range probe {
+			names[i] = pv.Name
+		}
+		kept = keptThirdParty(r.in.System, out, names)
 	}
 
 	var res []protocol.SkippedItem
 	for _, p := range pkgs {
+		if k, ok := kept[p]; ok {
+			tp = append(tp, k)
+			continue
+		}
 		it := protocol.Item{Layer: protocol.LayerOS, Subject: p, From: from[p], To: to[p], Decision: protocol.Never}
 		var why string
 		switch {
@@ -114,7 +138,7 @@ func (r *runner) leftBehind(planned map[string]bool) []protocol.SkippedItem {
 		it.Reason = why
 		res = append(res, protocol.SkippedItem{Item: it, Reason: why})
 	}
-	return res
+	return res, tp
 }
 
 // recheckLeftBehind drops from the record the left-behind packages that this
