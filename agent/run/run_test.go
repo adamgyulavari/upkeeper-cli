@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/adamgyulavari/upkeeper-cli/agent/classify"
 	"github.com/adamgyulavari/upkeeper-cli/agent/collect"
 	"github.com/adamgyulavari/upkeeper-cli/agent/discover"
 	"github.com/adamgyulavari/upkeeper-cli/agent/fakes"
@@ -327,7 +328,7 @@ func TestUnapprovedItemsAreSkipped(t *testing.T) {
 	for _, s := range res.Skipped {
 		reasons[s.Item.Subject] = s.Reason
 	}
-	if !strings.Contains(reasons["app/redis"], "Not approved") {
+	if reasons["app/redis"] != "Not in the dashboard's last report when this run was started; it's included next time." {
 		t.Errorf("redis: %q", reasons["app/redis"])
 	}
 	if !strings.Contains(reasons["app/ghost"], "No longer pending") {
@@ -337,6 +338,62 @@ func TestUnapprovedItemsAreSkipped(t *testing.T) {
 		if strings.Contains(c, "redis") {
 			t.Errorf("unapproved redis touched: %s", c)
 		}
+	}
+}
+
+// FT-F26: a container outside a Compose project is skipped at planning for
+// that reason, whatever its image's age, and never counted in the plan.
+func TestStandaloneContainerSkippedAtPlanning(t *testing.T) {
+	const pg = collect.StandaloneProject + "/dokku.postgres.db-1"
+	const notCompose = "These containers aren't part of a Compose project, so upkeeper.sh leaves their images alone."
+	for _, tc := range []struct {
+		name     string
+		age      time.Duration
+		approved bool
+	}{
+		{"young", 2 * time.Hour, true},
+		{"old", 4 * 24 * time.Hour, true},
+		{"old, not approved", 4 * 24 * time.Hour, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := setup(t)
+			ev.e.Settings = classify.Settings{MinReleaseAge: 3 * 24 * time.Hour, Now: ev.clock.Now}
+			ev.w.AddService(collect.StandaloneProject, "dokku.postgres.db-1", "dokku/postgres:0.7.2-pg16", 5432)
+			ev.w.Updates = append(ev.w.Updates, discover.ImageUpdate{Project: collect.StandaloneProject, Service: "dokku.postgres.db-1",
+				Image: "dokku/postgres:0.7.2-pg16", FromTag: "0.7.2-pg16", ToTag: "0.7.4-pg16", Change: versions.Patch, ToDigest: dgNew,
+				FirstSeen: ev.clock.Now().Add(-tc.age)})
+			approved := []string{opensslKey}
+			if tc.approved {
+				approved = append(approved, "image|"+pg+"|0.7.4-pg16")
+			}
+			res := ev.run(ev.job(protocol.ModeAuto, approved...))
+			if got := skipReason(res, pg); got != notCompose {
+				t.Errorf("reason %q", got)
+			}
+			n := 0
+			for _, s := range res.Skipped {
+				if s.Item.Subject == pg {
+					n++
+				}
+			}
+			if n != 1 {
+				t.Errorf("listed %d times: %+v", n, res.Skipped)
+			}
+			for _, e := range ev.events {
+				if e.Step == protocol.StepPlan && e.Status == protocol.StepOK && e.Detail["images"] != "0" {
+					t.Errorf("plan counts the standalone image: %q", e.Message)
+				}
+			}
+			if composeRan(ev) || res.Outcome != protocol.OutcomeDone {
+				t.Errorf("outcome %s, calls %v", res.Outcome, ev.w.Calls)
+			}
+			for _, c := range ev.w.Calls {
+				if strings.Contains(c, "postgres") {
+					t.Errorf("standalone container touched: %s", c)
+				}
+			}
+			checkVoice(t, ev, res)
+		})
 	}
 }
 
