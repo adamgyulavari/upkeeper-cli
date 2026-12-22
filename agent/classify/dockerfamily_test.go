@@ -2,6 +2,7 @@ package classify
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/adamgyulavari/upkeeper-cli/agent/collect"
@@ -64,4 +65,26 @@ func TestDockerGroupOf(t *testing.T) {
 			t.Errorf("dockerGroupOf(%q) = %d, want %d", pkg, got, want)
 		}
 	}
+}
+
+// Compose v1 has its own reason: it doesn't come with Docker Engine, and
+// upkeeper.sh never updates it, so it isn't auto.
+func TestComposeV1Reason(t *testing.T) {
+	in := withDocker(base(), "28.3.3", "28.3.3", "28.3.3")
+	in.Apt = apt(collect.AptUpgrade{Package: "docker-compose", From: "1.29.2-6ubuntu1", To: "1.29.2-6ubuntu1.1", Security: true})
+	items := Items(in)
+	for _, it := range items {
+		if it.Subject != "docker-compose" {
+			continue
+		}
+		if it.Decision == protocol.Auto {
+			t.Errorf("Compose v1 is auto, but no run updates it: %+v", it)
+		}
+		if strings.Contains(it.Reason, "Docker Engine") || !strings.Contains(it.Reason, "Compose v1") {
+			t.Errorf("Compose v1 reason: %s", it.Reason)
+		}
+		checkVoice(t, items)
+		return
+	}
+	t.Fatalf("docker-compose missing: %s", dump(items))
 }

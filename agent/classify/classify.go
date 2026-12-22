@@ -480,6 +480,9 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 			case ok1 && ok2 && versions.Diff(ft, tt) == versions.Major:
 				it.Decision = protocol.Flagged
 				it.Reason = fmt.Sprintf("%s %s → %s is a major upgrade of a part every container runs on, so it's left to you for now.", u.Package, from, to)
+			case u.Package == "docker-compose":
+				it.Decision = protocol.Never
+				it.Reason = "Compose v1 update from Ubuntu's archive. upkeeper.sh works only with the Compose v2 plugin, so it leaves this package alone."
 			default:
 				it.Decision = protocol.Auto
 				it.Reason = fmt.Sprintf("Update to %s, which comes with Docker Engine. This version doesn't update Docker's packages yet; it's shown so you can plan for it.", u.Package)
@@ -592,6 +595,8 @@ func imageItems(in Input, note func(protocol.Layer, string, string) ReleaseNote)
 		switch {
 		case s.Pinned, f.Coolify:
 			continue // Coolify-managed containers are Coolify's job
+		case u.Project == collect.StandaloneProject:
+			it.Decision, it.Reason = protocol.Never, collect.StandaloneReason
 		case len(f.ImageComposeLabels) > 0:
 			it.Decision = protocol.Flagged
 			it.Reason = "Its image sets Docker Compose labels itself, so upkeeper.sh can't confirm which compose files this container belongs to. It's left to you for now."
