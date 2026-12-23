@@ -176,7 +176,13 @@ func (r *runner) recheckLeftBehind() {
 		}
 		return s.Item.To != "" && v == s.Item.To
 	}
-	r.res.Skipped = slices.DeleteFunc(r.res.Skipped, upgraded)
+	r.res.Skipped = slices.DeleteFunc(r.res.Skipped, func(s protocol.SkippedItem) bool {
+		if !upgraded(s) {
+			return false
+		}
+		delete(r.standing, s.Item.Subject)
+		return true
+	})
 }
 
 // queryable keeps the names apt-cache madison and dpkg-query accept (the
