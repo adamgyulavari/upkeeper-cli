@@ -31,7 +31,10 @@ type thirdPartyPkg struct {
 // the kept-back ones leftBehind found to be third-party. The repository is
 // read from apt-cache madison (read-only), falling back to apt's origin
 // label.
-func (r *runner) thirdParty(kept []thirdPartyPkg) []protocol.SkippedItem {
+//
+// The map holds every package of each repository, by the line's subject: a
+// long line doesn't name them all.
+func (r *runner) thirdParty(kept []thirdPartyPkg) ([]protocol.SkippedItem, map[string][]string) {
 	pkgs := map[string]thirdPartyPkg{}
 	for _, u := range r.in.Apt.Upgrades {
 		if src := classify.ThirdPartyOrigin(r.in.System, u.Origins); src != "" {
@@ -44,7 +47,7 @@ func (r *runner) thirdParty(kept []thirdPartyPkg) []protocol.SkippedItem {
 		}
 	}
 	if len(pkgs) == 0 {
-		return nil
+		return nil, nil
 	}
 	names := make([]string, 0, len(pkgs))
 	for n := range pkgs {
@@ -75,7 +78,7 @@ func (r *runner) thirdParty(kept []thirdPartyPkg) []protocol.SkippedItem {
 		it := protocol.Item{Layer: protocol.LayerOS, Subject: repo, Decision: protocol.Never, Reason: why}
 		res = append(res, protocol.SkippedItem{Item: it, Reason: why})
 	}
-	return res
+	return res, byRepo
 }
 
 // maxRepoLine is the most a repository line may take, in bytes. The control
