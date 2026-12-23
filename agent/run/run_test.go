@@ -342,7 +342,8 @@ func TestUnapprovedItemsAreSkipped(t *testing.T) {
 }
 
 // FT-F26: a container outside a Compose project is skipped at planning for
-// that reason, whatever its image's age, and never counted in the plan.
+// that reason, whatever its image's age, and never counted in the plan. The
+// classifier rates it never, so one nobody approved isn't listed at all.
 func TestStandaloneContainerSkippedAtPlanning(t *testing.T) {
 	const pg = collect.StandaloneProject + "/dokku.postgres.db-1"
 	const notCompose = "These containers aren't part of a Compose project, so upkeeper.sh leaves their images alone."
@@ -350,10 +351,11 @@ func TestStandaloneContainerSkippedAtPlanning(t *testing.T) {
 		name     string
 		age      time.Duration
 		approved bool
+		listed   int
 	}{
-		{"young", 2 * time.Hour, true},
-		{"old", 4 * 24 * time.Hour, true},
-		{"old, not approved", 4 * 24 * time.Hour, false},
+		{"young", 2 * time.Hour, true, 1},
+		{"old", 4 * 24 * time.Hour, true, 1},
+		{"old, not approved", 4 * 24 * time.Hour, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ev := setup(t)
@@ -367,7 +369,7 @@ func TestStandaloneContainerSkippedAtPlanning(t *testing.T) {
 				approved = append(approved, "image|"+pg+"|0.7.4-pg16")
 			}
 			res := ev.run(ev.job(protocol.ModeAuto, approved...))
-			if got := skipReason(res, pg); got != notCompose {
+			if got := skipReason(res, pg); tc.listed > 0 && got != notCompose {
 				t.Errorf("reason %q", got)
 			}
 			n := 0
@@ -376,8 +378,8 @@ func TestStandaloneContainerSkippedAtPlanning(t *testing.T) {
 					n++
 				}
 			}
-			if n != 1 {
-				t.Errorf("listed %d times: %+v", n, res.Skipped)
+			if n != tc.listed {
+				t.Errorf("listed %d times, want %d: %+v", n, tc.listed, res.Skipped)
 			}
 			for _, e := range ev.events {
 				if e.Step == protocol.StepPlan && e.Status == protocol.StepOK && e.Detail["images"] != "0" {
