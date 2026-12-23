@@ -165,15 +165,26 @@ func contains(ss []string, s string) bool {
 	return false
 }
 
-var kernelPkgRe = regexp.MustCompile(`^linux-image-(?:unsigned-)?(\d.*)$`)
+var kernelImageRe = regexp.MustCompile(`^linux-image-(?:unsigned-)?(\d.*)$`)
+
+// KernelRelease returns the kernel release a versioned kernel image package
+// installs (linux-image-6.8.0-50-generic → 6.8.0-50-generic). Metapackages
+// such as linux-image-generic have none.
+func KernelRelease(pkg string) (string, bool) {
+	m := kernelImageRe.FindStringSubmatch(pkg)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
 
 // newestKernel returns the newest installed kernel release, from dpkg, then
 // /boot, then /lib/modules.
 func newestKernel(env Env, dpkg map[string]DpkgPkg, pkgVersions map[string]string) string {
 	var releases []string
 	for _, p := range dpkg {
-		if m := kernelPkgRe.FindStringSubmatch(p.Name); m != nil && p.Installed() {
-			releases = append(releases, m[1])
+		if release, ok := KernelRelease(p.Name); ok && p.Installed() {
+			releases = append(releases, release)
 			pkgVersions[p.Name] = p.Version
 		}
 	}

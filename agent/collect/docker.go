@@ -20,6 +20,10 @@ import (
 // Compose project names can't contain parentheses, so it can't collide.
 const StandaloneProject = "(standalone)"
 
+// StandaloneReason says why images of StandaloneProject containers are never
+// updated. The classifier and the run use the same words.
+const StandaloneReason = "These containers aren't part of a Compose project, so upkeeper.sh leaves their images alone."
+
 // PolicyLabel lets a user mark a service: "pin" (never update),
 // "supervised" (always flag), or "auto-minor" (allow minor releases of a
 // service that writes data on the host; database images stay flagged).

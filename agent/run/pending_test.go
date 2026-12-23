@@ -78,7 +78,7 @@ func TestLeftBehindPackagesAreListed(t *testing.T) {
 					plan = e
 				}
 			}
-			if plan.Detail["os"] != "1" || !strings.HasPrefix(plan.Message, "Plan: 1 OS updates and 0 image updates to apply, 5 skipped.") {
+			if plan.Detail["os"] != "1" || !strings.HasPrefix(plan.Message, "Plan: 1 package to apply, 5 skipped.") {
 				t.Errorf("plan %q %v", plan.Message, plan.Detail)
 			}
 			if len(res.Applied) != 1 || res.Applied[0].Subject != "openssl" {

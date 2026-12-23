@@ -535,7 +535,7 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 		}
 		if it.Layer == protocol.LayerDocker {
 			if ok {
-				r.skip(it, "This agent version doesn't update Docker Engine yet, so Docker stays as it is.", true)
+				r.skip(it, "This agent version doesn't update Docker Engine yet, so Docker stays as it is."+r.newerDocker(it), true)
 			}
 			continue
 		}
@@ -589,7 +589,7 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 			inPlan[p.item.Subject] = true
 		}
 	}
-	left := r.leftBehind(inPlan)
+	left, keptTP := r.leftBehind(inPlan)
 	isLeft := map[string]bool{}
 	for _, s := range left {
 		isLeft[s.Item.Subject] = true
@@ -618,7 +618,21 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 		}
 		r.left[s.Item.Subject] = leftPkg{version: s.Item.From, reason: s.Reason}
 	}
-	r.ev(protocol.StepPlan, protocol.StepOK, fmt.Sprintf("Plan: %d OS updates and %d image updates to apply, %d skipped.", len(osItems), len(imgItems), len(r.res.Skipped)),
+	for _, s := range r.thirdParty(keptTP) {
+		r.skip(s.Item, s.Reason, false)
+	}
+	var planItems []protocol.Item
+	for _, p := range osItems {
+		planItems = append(planItems, p.item)
+	}
+	for _, p := range imgItems {
+		planItems = append(planItems, p.item)
+	}
+	todo := changesPhrase(planItems)
+	if todo == "" {
+		todo = "nothing"
+	}
+	r.ev(protocol.StepPlan, protocol.StepOK, fmt.Sprintf("Plan: %s to apply, %d skipped.", todo, len(r.res.Skipped)),
 		"os", fmt.Sprint(len(osItems)), "images", fmt.Sprint(len(imgItems)))
 	return osItems, imgItems, ""
 }
@@ -752,11 +766,24 @@ func (r *runner) osStep(items []planned) {
 		}
 		return
 	}
-	names := make([]string, len(pkgs))
-	for i, p := range pkgs {
-		names[i] = p.Name
+	// The packages this step changes: the ones named to apt, then the new
+	// ones apt installs with them (a new kernel ABI, a new dependency).
+	// The kernel item is several packages; the count says how many.
+	names := make([]string, 0, len(allowed))
+	named := map[string]bool{}
+	for _, p := range pkgs {
+		names = append(names, p.Name)
+		named[p.Name] = true
 	}
-	r.ev(protocol.StepOS, protocol.StepStart, fmt.Sprintf("Upgrading %d packages: %s.", len(pkgs), strings.Join(names, ", ")))
+	var added []string
+	for n := range allowed {
+		if !named[n] {
+			added = append(added, n)
+		}
+	}
+	sort.Strings(added)
+	names = append(names, added...)
+	r.ev(protocol.StepOS, protocol.StepStart, fmt.Sprintf("Upgrading %s: %s.", pkgCount(names), strings.Join(names, ", ")))
 
 	if !r.dry {
 		r.pauseTimers()
@@ -785,7 +812,7 @@ func (r *runner) osStep(items []planned) {
 
 	// Simulate the exact install first (read-only): it must touch only
 	// planned packages and remove nothing.
-	pkgs, dropped, simErr := r.simulate(pkgs, allowed)
+	pkgs, inst, dropped, simErr := r.simulate(pkgs, allowed)
 	for _, d := range dropped {
 		for _, p := range items {
 			if p.item.Subject == d {
@@ -806,7 +833,7 @@ func (r *runner) osStep(items []planned) {
 		return
 	}
 	if r.dry {
-		r.ev(protocol.StepOS, protocol.StepOK, fmt.Sprintf("Would upgrade %d packages. apt's simulation shows no other changes.", len(pkgs)))
+		r.ev(protocol.StepOS, protocol.StepOK, fmt.Sprintf("Would upgrade %s. apt's simulation shows no other changes.", pkgCount(pkgNames(inst))))
 		for _, p := range items {
 			if !slices.Contains(dropped, p.item.Subject) {
 				r.applied(p.item)
@@ -852,7 +879,7 @@ func (r *runner) osStep(items []planned) {
 			r.applied(p.item)
 		}
 	}
-	msg := fmt.Sprintf("Upgraded %d packages.", len(pkgs))
+	msg := fmt.Sprintf("Upgraded %s.", pkgCount(r.upgraded(pkgs, inst)))
 	if r.kernel {
 		msg += " The new kernel is used after the next reboot; this version doesn't reboot."
 	}
@@ -918,14 +945,14 @@ func (r *runner) notes(res verify.Result) {
 // simulate runs `apt-get -s install --only-upgrade` for pkgs. Packages
 // whose planned version is gone are dropped (and the simulation repeated
 // once). It returns a reason when the OS step must not go ahead.
-func (r *runner) simulate(pkgs []host.PkgVersion, allowed map[string]bool) ([]host.PkgVersion, []string, string) {
+func (r *runner) simulate(pkgs []host.PkgVersion, allowed map[string]bool) ([]host.PkgVersion, []host.PkgVersion, []string, string) {
 	var dropped []string
 	for attempt := 0; attempt < 2; attempt++ {
 		out, err := r.e.Runner.Run(r.ctx, "apt-get", host.AptSimInstallArgs(pkgs)...)
 		if err != nil {
 			missing := missingVersions(err.Error() + "\n" + string(out))
 			if len(missing) == 0 || attempt == 1 {
-				return pkgs, dropped, fmt.Sprintf("apt's simulation of the upgrade failed (%v).", err)
+				return pkgs, nil, dropped, fmt.Sprintf("apt's simulation of the upgrade failed (%v).", err)
 			}
 			var keep []host.PkgVersion
 			for _, p := range pkgs {
@@ -937,11 +964,12 @@ func (r *runner) simulate(pkgs []host.PkgVersion, allowed map[string]bool) ([]ho
 			}
 			pkgs = keep
 			if len(pkgs) == 0 {
-				return pkgs, dropped, ""
+				return pkgs, nil, dropped, ""
 			}
 			continue
 		}
 		var extra, removed []string
+		var inst []host.PkgVersion
 		for _, line := range strings.Split(string(out), "\n") {
 			f := strings.Fields(line)
 			if len(f) < 2 {
@@ -952,19 +980,70 @@ func (r *runner) simulate(pkgs []host.PkgVersion, allowed map[string]bool) ([]ho
 				if !allowed[f[1]] {
 					extra = append(extra, f[1])
 				}
+				inst = append(inst, host.PkgVersion{Name: f[1], Version: instVersion(f)})
 			case "Remv", "Purg":
 				removed = append(removed, f[1])
 			}
 		}
 		if len(removed) > 0 {
-			return pkgs, dropped, fmt.Sprintf("apt would remove %s to do this upgrade, so it's left to you for now.", strings.Join(removed, ", "))
+			return pkgs, nil, dropped, fmt.Sprintf("apt would remove %s to do this upgrade, so it's left to you for now.", strings.Join(removed, ", "))
 		}
 		if len(extra) > 0 {
-			return pkgs, dropped, fmt.Sprintf("apt would also change %s, which isn't in the plan, so it waits.", strings.Join(extra, ", "))
+			return pkgs, nil, dropped, fmt.Sprintf("apt would also change %s, which isn't in the plan, so it waits.", strings.Join(extra, ", "))
 		}
-		return pkgs, dropped, ""
+		return pkgs, inst, dropped, ""
 	}
-	return pkgs, dropped, ""
+	return pkgs, nil, dropped, ""
+}
+
+// instVersion is the new version on an "Inst" line of apt's simulation:
+// "Inst pkg [old] (new origin [arch])" or "Inst pkg (new origin [arch])".
+func instVersion(f []string) string {
+	for _, x := range f[2:] {
+		if strings.HasPrefix(x, "(") {
+			return strings.TrimPrefix(x, "(")
+		}
+	}
+	return ""
+}
+
+// upgraded lists the packages this run actually changed: every package
+// named to apt (already checked at its planned version) and each package
+// apt's simulation said it would add with them that dpkg now has at that
+// version. So "Upgraded N" counts what dpkg did, not what was asked for.
+func (r *runner) upgraded(pkgs, inst []host.PkgVersion) []string {
+	names := pkgNames(pkgs)
+	named := map[string]bool{}
+	for _, n := range names {
+		named[n] = true
+	}
+	var added []host.PkgVersion
+	for _, p := range inst {
+		if !named[p.Name] {
+			added = append(added, p)
+		}
+	}
+	if len(added) == 0 {
+		return names
+	}
+	now, err := r.installed(added)
+	if err != nil {
+		return names
+	}
+	for _, p := range added {
+		if st := now[p.Name]; st.version == p.Version && st.status == "installed" {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+func pkgNames(pkgs []host.PkgVersion) []string {
+	out := make([]string, len(pkgs))
+	for i, p := range pkgs {
+		out[i] = p.Name
+	}
+	return out
 }
 
 func missingVersions(s string) map[string]bool {

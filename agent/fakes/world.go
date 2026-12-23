@@ -60,11 +60,18 @@ type World struct {
 	FreeMB            uint64
 	FailedUnits       []string
 	ComposeVersion    string
+	// DockerLatestPatch and DockerLatestVersion are what discovery found
+	// for Docker Engine (none by default).
+	DockerLatestPatch, DockerLatestVersion string
 
 	// KeptBack and Phased are what `apt-get -s upgrade` keeps back or
 	// defers; Candidates is package → newest version (apt-cache madison).
 	KeptBack, Phased []string
 	Candidates       map[string]string
+	// Repos is package → the repository URL madison names for it
+	// (default Ubuntu's archive); Origins is package → the origin apt's
+	// install simulation prints (default noble-updates).
+	Repos, Origins map[string]string
 	// NeedsHeld is package → "dep (= version)" it needs: the install
 	// simulation reports it as an unmet dependency.
 	NeedsHeld map[string]string
@@ -203,10 +210,11 @@ func (w *World) Plan(ctx context.Context) (protocol.Report, classify.Input) {
 	apt := collect.AptSim{Upgrades: append([]collect.AptUpgrade{}, w.Apt...),
 		KeptBack: append([]string{}, w.KeptBack...), Phased: append([]string{}, w.Phased...)}
 	in := classify.Input{
-		System:      sys,
-		Packages:    protocol.Packages{Held: append([]string{}, w.Held...)},
-		Apt:         apt,
-		Docker:      protocol.Docker{Installed: true, Family: "docker-ce", EngineVersion: "28.3.2", ComposeVersion: w.ComposeVersion},
+		System:   sys,
+		Packages: protocol.Packages{Held: append([]string{}, w.Held...)},
+		Apt:      apt,
+		Docker: protocol.Docker{Installed: true, Family: "docker-ce", EngineVersion: "28.3.2", ComposeVersion: w.ComposeVersion,
+			LatestPatch: w.DockerLatestPatch, LatestVersion: w.DockerLatestVersion},
 		DockerFacts: collect.DockerFacts{Reachable: true, EnginePackage: "docker-ce", Services: map[string]collect.ServiceFacts{}},
 	}
 	byProject := map[string]*protocol.Project{}
@@ -426,13 +434,15 @@ func (w *World) run(name string, args []string) ([]byte, error) {
 				fmt.Fprintf(&missing, "E: Version '%s' for '%s' was not found\n", ver, pkg)
 				continue
 			}
-			from := ""
-			for _, u := range w.Apt {
-				if u.Package == pkg {
-					from = u.From
-				}
+			from := w.installed(pkg)
+			origin := "Ubuntu:24.04/noble-updates"
+			if o := w.Origins[pkg]; o != "" {
+				origin = o
 			}
-			fmt.Fprintf(&out, "Inst %s [%s] (%s Ubuntu:24.04/noble-updates [amd64])\n", pkg, from, ver)
+			if from != "" {
+				from = "[" + from + "] "
+			}
+			fmt.Fprintf(&out, "Inst %s %s(%s %s [amd64])\n", pkg, from, ver, origin)
 		}
 		for _, l := range w.AptSimExtra {
 			out.WriteString(l + "\n")
@@ -472,8 +482,18 @@ func (w *World) run(name string, args []string) ([]byte, error) {
 	case name == "apt-cache":
 		var out strings.Builder
 		for _, p := range args[len(host.AptNoCache)+1:] {
-			if v := w.Candidates[p]; v != "" {
-				fmt.Fprintf(&out, "%10s | %s | http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages\n", p, v)
+			v := w.Candidates[p]
+			for _, u := range w.Apt {
+				if v == "" && u.Package == p {
+					v = u.To
+				}
+			}
+			repo := "http://archive.ubuntu.com/ubuntu noble-updates/main"
+			if r := w.Repos[p]; r != "" {
+				repo = r
+			}
+			if v != "" {
+				fmt.Fprintf(&out, "%10s | %s | %s amd64 Packages\n", p, v, repo)
 			}
 		}
 		return []byte(out.String()), nil

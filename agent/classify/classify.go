@@ -12,6 +12,7 @@ import (
 
 	"github.com/adamgyulavari/upkeeper-cli/agent/collect"
 	"github.com/adamgyulavari/upkeeper-cli/agent/discover"
+	"github.com/adamgyulavari/upkeeper-cli/agent/host"
 	"github.com/adamgyulavari/upkeeper-cli/agent/versions"
 	"github.com/adamgyulavari/upkeeper-cli/protocol"
 )
@@ -97,6 +98,27 @@ func DistroOrigin(sys protocol.System, origin string) bool {
 	return false
 }
 
+// ThirdPartyOrigin returns the first of a package's apt origins that isn't
+// the distribution's own archive ("an unknown package source" when apt
+// named none), or "" when the package is the distribution's.
+func ThirdPartyOrigin(sys protocol.System, origins []string) string {
+	return thirdPartyOrigin(sys, origins)
+}
+
+// DistroName is "Ubuntu" or "Debian" (the OS ID otherwise), for "only
+// updates Ubuntu's own packages".
+func DistroName(sys protocol.System) string {
+	switch sys.OSID {
+	case "ubuntu":
+		return "Ubuntu"
+	case "debian":
+		return "Debian"
+	case "":
+		return "the distribution"
+	}
+	return sys.OSID
+}
+
 func thirdPartyOrigin(sys protocol.System, origins []string) string {
 	if len(origins) == 0 {
 		return "an unknown package source"
@@ -165,8 +187,7 @@ type Input struct {
 }
 
 var (
-	kernelImageRe = regexp.MustCompile(`^linux-image-(?:unsigned-)?(\d.*)$`)
-	kernelPkgRe   = regexp.MustCompile(`^linux-(image|modules|modules-extra|headers|kbuild|tools|cloud-tools|signatures|generic|virtual|aws|azure|gcp|oracle|kvm|lowlatency|hwe|base)(-|$)`)
+	kernelPkgRe = regexp.MustCompile(`^linux-(image|modules|modules-extra|headers|kbuild|tools|cloud-tools|signatures|generic|virtual|aws|azure|gcp|oracle|kvm|lowlatency|hwe|base)(-|$)`)
 )
 
 // IsKernelPackage reports whether an apt package is part of the kernel item.
@@ -180,13 +201,35 @@ func ImageTo(u discover.ImageUpdate) string {
 	return u.ToTag
 }
 
-// engine packages are folded into the Docker Engine item.
+// Docker's packages are host.DockerFamily, the same list the apt step
+// refuses, so nothing it won't touch is rated as an OS package. Within the
+// family, dockerGroup sorts them into the Docker Engine item, the Compose
+// item and the rest (containerd, runc, buildx, Compose v1, …).
+type dockerGroup int
+
+const (
+	notDocker dockerGroup = iota
+	dockerEngine
+	dockerCompose
+	dockerAux
+)
+
 var enginePkgs = map[string]bool{
 	"docker-ce": true, "docker-ce-cli": true, "docker-ce-rootless-extras": true, "docker.io": true,
+	"moby-engine": true, "moby-cli": true,
 }
 var composePkgs = map[string]bool{"docker-compose-plugin": true, "docker-compose-v2": true}
-var dockerAuxPkgs = map[string]bool{
-	"containerd.io": true, "containerd": true, "runc": true, "docker-buildx-plugin": true, "docker-buildx": true,
+
+func dockerGroupOf(pkg string) dockerGroup {
+	switch {
+	case !host.IsDockerFamily(pkg):
+		return notDocker
+	case enginePkgs[pkg]:
+		return dockerEngine
+	case composePkgs[pkg]:
+		return dockerCompose
+	}
+	return dockerAux
 }
 
 func osName(s protocol.System) string {
@@ -220,7 +263,7 @@ func Items(in Input) []protocol.Item {
 		switch {
 		case kernelPkgRe.MatchString(u.Package):
 			kernelPkgs = append(kernelPkgs, u)
-		case enginePkgs[u.Package] || composePkgs[u.Package] || dockerAuxPkgs[u.Package]:
+		case host.IsDockerFamily(u.Package):
 			dockerApt = append(dockerApt, u)
 		default:
 			it := osItem(in.System, u)
@@ -232,7 +275,7 @@ func Items(in Input) []protocol.Item {
 		}
 	}
 	for _, h := range in.Packages.Held {
-		if kernelPkgRe.MatchString(h) || enginePkgs[h] || composePkgs[h] || dockerAuxPkgs[h] {
+		if kernelPkgRe.MatchString(h) || host.IsDockerFamily(h) {
 			continue // reported with their layer below
 		}
 		add(protocol.Item{Layer: protocol.LayerOS, Subject: h, Decision: protocol.Never,
@@ -274,12 +317,12 @@ func kernelItem(in Input, pkgs []collect.AptUpgrade, held map[string]bool) (prot
 		if u.Security {
 			security = true
 		}
-		m := kernelImageRe.FindStringSubmatch(u.Package)
-		if m == nil {
+		release, ok := collect.KernelRelease(u.Package)
+		if !ok {
 			continue
 		}
-		if newest == "" || versions.CompareKernel(m[1], newest) > 0 {
-			newest, newestVer = m[1], u.To
+		if newest == "" || versions.CompareKernel(release, newest) > 0 {
+			newest, newestVer = release, u.To
 		}
 	}
 	// A kernel metapackage update alone (linux-image-generic) still means a new kernel.
@@ -407,8 +450,8 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 	haveEngine := len(items) > 0
 	for _, u := range dockerApt {
 		up := versions.UpstreamDebian(u.To)
-		switch {
-		case enginePkgs[u.Package]:
+		switch dockerGroupOf(u.Package) {
+		case dockerEngine:
 			if haveEngine || u.Package != enginePkg {
 				continue
 			}
@@ -424,9 +467,9 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 				addEngine(up)
 			}
 			haveEngine = true
-		case composePkgs[u.Package]:
+		case dockerCompose:
 			// handled with the Compose item below
-		case dockerAuxPkgs[u.Package]:
+		case dockerAux:
 			from, to := versions.UpstreamDebian(u.From), versions.UpstreamDebian(u.To)
 			ft, ok1 := versions.ParseVersion(from)
 			tt, ok2 := versions.ParseVersion(to)
@@ -437,9 +480,12 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 			case ok1 && ok2 && versions.Diff(ft, tt) == versions.Major:
 				it.Decision = protocol.Flagged
 				it.Reason = fmt.Sprintf("%s %s → %s is a major upgrade of a part every container runs on, so it's left to you for now.", u.Package, from, to)
+			case u.Package == "docker-compose":
+				it.Decision = protocol.Never
+				it.Reason = "Compose v1 update from Ubuntu's archive. upkeeper.sh works only with the Compose v2 plugin, so it leaves this package alone."
 			default:
 				it.Decision = protocol.Auto
-				it.Reason = fmt.Sprintf("Update to %s, installed with Docker in the weekly run. If containers don't come back, the previous version is reinstalled.", u.Package)
+				it.Reason = fmt.Sprintf("Update to %s, which comes with Docker Engine. This version doesn't update Docker's packages yet; it's shown so you can plan for it.", u.Package)
 			}
 			items = append(items, it)
 		}
@@ -454,7 +500,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 	composePkg := in.DockerFacts.ComposePackage
 	if composeTo == "" {
 		for _, u := range dockerApt {
-			if composePkgs[u.Package] {
+			if dockerGroupOf(u.Package) == dockerCompose {
 				composeTo, composePkg = versions.UpstreamDebian(u.To), u.Package
 			}
 		}
@@ -476,7 +522,7 @@ func dockerItems(in Input, dockerApt []collect.AptUpgrade, held map[string]bool,
 				it.Reason = fmt.Sprintf("Compose %d → %d is a major upgrade and can change how compose files are read, so it's left to you for now.", cv.Nums[0], tv.Nums[0])
 			default:
 				it.Decision = protocol.Auto
-				it.Reason = fmt.Sprintf("%s update within Compose %d, installed with Docker in the weekly run.", capitalize(versions.Diff(cv, tv).String()), cv.Nums[0])
+				it.Reason = fmt.Sprintf("%s update within Compose %d. This version doesn't update Docker's packages yet; it's shown so you can plan for it.", capitalize(versions.Diff(cv, tv).String()), cv.Nums[0])
 			}
 			items = append(items, it)
 		}
@@ -549,6 +595,8 @@ func imageItems(in Input, note func(protocol.Layer, string, string) ReleaseNote)
 		switch {
 		case s.Pinned, f.Coolify:
 			continue // Coolify-managed containers are Coolify's job
+		case u.Project == collect.StandaloneProject:
+			it.Decision, it.Reason = protocol.Never, collect.StandaloneReason
 		case len(f.ImageComposeLabels) > 0:
 			it.Decision = protocol.Flagged
 			it.Reason = "Its image sets Docker Compose labels itself, so upkeeper.sh can't confirm which compose files this container belongs to. It's left to you for now."

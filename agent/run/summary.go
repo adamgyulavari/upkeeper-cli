@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/adamgyulavari/upkeeper-cli/agent/classify"
 	"github.com/adamgyulavari/upkeeper-cli/protocol"
 )
 
@@ -12,6 +13,27 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+// pkgCount is "43 packages, 5 of them for the kernel": the OS step counts
+// apt packages, and the kernel item is several of them.
+func pkgCount(names []string) string {
+	k := 0
+	for _, n := range names {
+		if classify.IsKernelPackage(n) {
+			k++
+		}
+	}
+	s := plural(len(names), "package", "packages")
+	switch {
+	case k == 0:
+		return s
+	case len(names) == 1:
+		return "1 kernel package"
+	case k == len(names):
+		return s + ", all for the kernel"
+	}
+	return fmt.Sprintf("%s, %d of them for the kernel", s, k)
 }
 
 // changesPhrase is "9 packages and 1 image", "a new kernel", "" for nothing.
