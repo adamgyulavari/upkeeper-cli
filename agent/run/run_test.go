@@ -172,7 +172,8 @@ func TestCrashLoopingImageIsUndone(t *testing.T) {
 	if res.Outcome != protocol.OutcomeUndone || len(res.Undone) != 1 || res.Frozen {
 		t.Fatalf("result %+v", res)
 	}
-	if res.Summary != "redis 7.4.2 didn't come back healthy, so 7.4.1 is running again. Nothing else changed." {
+	// openssl is pending but wasn't approved, so it stays.
+	if res.Summary != "redis 7.4.2 didn't come back healthy, so 7.4.1 is running again. Nothing else changed. 1 update stays as it is; the run record says why." {
 		t.Errorf("summary %q", res.Summary)
 	}
 	if c := ev.w.Container("app", "redis"); c.ImageID != "sha256:redis:7.4.1" || c.State != "running" {

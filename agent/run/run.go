@@ -139,8 +139,9 @@ type runner struct {
 	report    protocol.Report
 	in        classify.Input
 
-	approvedSkipped int
-	changed         bool // something on the server really changed
+	approvedSkipped int             // skipNow's items: they make the run partial
+	standing        map[string]bool // updates a standing rule leaves pending
+	changed         bool            // something on the server really changed
 	stopped         bool
 	undone          []undoneNote
 	lastRunning     int
@@ -178,11 +179,39 @@ func (r *runner) ev(step string, st protocol.StepStatus, msg string, kv ...strin
 	}
 }
 
-func (r *runner) skip(it protocol.Item, reason string, counts bool) {
-	r.res.Skipped = append(r.res.Skipped, protocol.SkippedItem{Item: it, Reason: reason})
-	if counts {
-		r.approvedSkipped++
+// Every skip is one of three kinds, and the caller says which:
+//
+//   - skipNow: something about this run kept an approved update out (the
+//     window ended, apt or a pull failed, the digest moved). The run ends
+//     `partial`.
+//   - skipStanding: a rule left the update pending: this agent version,
+//     this server's setup, the kind of run, or it wasn't approved. Nothing
+//     went wrong, so the outcome doesn't change; the summary counts it.
+//   - skipNothing: there was nothing to do for it. Neither.
+
+// skipNow skips an approved item because of something in this run.
+func (r *runner) skipNow(it protocol.Item, reason string) { r.skipCode(it, reason, "") }
+
+// skipStanding skips an item because of a standing rule. updates names the
+// pending updates the line stands for (packages, for a repository's line);
+// without any it stands for the item itself. They're kept by name, so a
+// package that is in two lines is counted once.
+func (r *runner) skipStanding(it protocol.Item, reason string, updates ...string) {
+	r.skipNothing(it, reason)
+	if len(updates) == 0 {
+		updates = []string{it.Subject}
 	}
+	if r.standing == nil {
+		r.standing = map[string]bool{}
+	}
+	for _, u := range updates {
+		r.standing[u] = true
+	}
+}
+
+// skipNothing lists an item that needed no work of its own.
+func (r *runner) skipNothing(it protocol.Item, reason string) {
+	r.res.Skipped = append(r.res.Skipped, protocol.SkippedItem{Item: it, Reason: reason})
 }
 
 // alreadySkipped reports whether an OS package is already in the skipped list.
@@ -195,7 +224,7 @@ func (r *runner) alreadySkipped(pkg string) bool {
 	return false
 }
 
-// skipCode skips an approved item with a risk code the dashboard can show.
+// skipCode is skipNow with a risk code the dashboard can show.
 func (r *runner) skipCode(it protocol.Item, reason, code string) {
 	r.res.Skipped = append(r.res.Skipped, protocol.SkippedItem{Item: it, Reason: reason, Code: code})
 	r.approvedSkipped++
@@ -232,7 +261,7 @@ func (r *runner) sweep() {
 	}
 	for _, it := range r.planned {
 		if !done[protocol.ItemKey(it)] {
-			r.skip(it, "The run stopped before this update, so it wasn't applied.", true)
+			r.skipNow(it, "The run stopped before this update, so it wasn't applied.")
 			done[protocol.ItemKey(it)] = true
 		}
 	}
@@ -511,34 +540,34 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 		}
 		if r.job.SecurityOnly && !(it.Layer == protocol.LayerOS && it.Security) {
 			if ok {
-				r.skip(it, "The daily security run applies only OS security updates; this one waits for the weekly run.", false)
+				r.skipStanding(it, "The daily security run applies only OS security updates; this one waits for the weekly run.")
 			}
 			continue
 		}
 		if it.Decision != protocol.Auto {
 			if ok {
-				r.skip(it, "upkeeper.sh now rates this "+string(it.Decision)+": "+it.Reason, true)
+				r.skipNow(it, "upkeeper.sh now rates this "+string(it.Decision)+": "+it.Reason)
 			}
 			continue
 		}
 		if it.Layer == protocol.LayerDocker {
 			if ok {
-				r.skip(it, "This agent version doesn't update Docker Engine yet, so Docker stays as it is."+r.newerDocker(it), true)
+				r.skipStanding(it, "This agent version doesn't update Docker Engine yet, so Docker stays as it is."+r.newerDocker(it))
 			}
 			continue
 		}
 		if !ok {
-			r.skip(it, "Not approved for automatic runs in the dashboard.", false)
+			r.skipStanding(it, "Not approved for automatic runs in the dashboard.")
 			continue
 		}
 		switch it.Layer {
 		case protocol.LayerOS:
 			if held[it.Subject] || host.IsDockerFamily(it.Subject) {
-				r.skip(it, "Held or part of Docker, so the OS step leaves it alone.", true)
+				r.skipNow(it, "Held or part of Docker, so the OS step leaves it alone.")
 				continue
 			}
 			if it.From != "" && !host.ValidPinned(host.PkgVersion{Name: it.Subject, Version: it.To}) {
-				r.skip(it, "Its name or version ends in a character apt would read as an instruction, so it's left to you.", true)
+				r.skipNow(it, "Its name or version ends in a character apt would read as an instruction, so it's left to you.")
 				continue
 			}
 			osItems = append(osItems, planned{item: it})
@@ -547,19 +576,19 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 		case protocol.LayerImage:
 			u := images[key]
 			if u == nil {
-				r.skip(it, "The update the classifier found isn't there any more.", true)
+				r.skipNow(it, "The update the classifier found isn't there any more.")
 				continue
 			}
 			if young, why := r.e.Settings.TooNew(*u); young {
-				r.skip(it, why, true)
+				r.skipNow(it, why)
 				continue
 			}
 			if at, ok := r.memory().WasUndone(u.Project, u.Service, u.ToDigest); ok {
-				r.skip(it, fmt.Sprintf("This exact image was put back on %s because the service didn't come back healthy with it. It's tried again when a newer image is published.", at.UTC().Format("2006-01-02")), true)
+				r.skipNow(it, fmt.Sprintf("This exact image was put back on %s because the service didn't come back healthy with it. It's tried again when a newer image is published.", at.UTC().Format("2006-01-02")))
 				continue
 			}
 			if serviceTaken[it.Subject] {
-				r.skip(it, "Another update to this service is in this run; this one waits for the next.", true)
+				r.skipNow(it, "Another update to this service is in this run; this one waits for the next.")
 				continue
 			}
 			serviceTaken[it.Subject] = true
@@ -592,20 +621,21 @@ func (r *runner) plan() (osItems, imgItems []planned, reject string) {
 		if it.Layer == protocol.LayerOS && isLeft[it.Subject] {
 			continue
 		}
-		r.skip(it, "No longer pending on this server: already updated, or a newer version replaced it.", true)
+		r.skipNow(it, "No longer pending on this server: already updated, or a newer version replaced it.")
 	}
 	for _, s := range left {
 		if r.alreadySkipped(s.Item.Subject) {
 			continue
 		}
-		r.skip(s.Item, s.Reason, false)
+		r.skipStanding(s.Item, s.Reason)
 		if r.left == nil {
 			r.left = map[string]leftPkg{}
 		}
 		r.left[s.Item.Subject] = leftPkg{version: s.Item.From, reason: s.Reason}
 	}
-	for _, s := range r.thirdParty(keptTP) {
-		r.skip(s.Item, s.Reason, false)
+	repos, repoPkgs := r.thirdParty(keptTP)
+	for _, s := range repos {
+		r.skipStanding(s.Item, s.Reason, repoPkgs[s.Item.Subject]...)
 	}
 	var planItems []protocol.Item
 	for _, p := range osItems {
@@ -705,7 +735,7 @@ func aptBusy(err error) bool {
 
 func (r *runner) skipOS(items []planned, reason string) {
 	for _, p := range items {
-		r.skip(p.item, reason, true)
+		r.skipNow(p.item, reason)
 	}
 	r.ev(protocol.StepOS, protocol.StepSkip, reason)
 }
@@ -714,7 +744,7 @@ func (r *runner) osStep(items []planned) {
 	r.step(protocol.StepOS)
 	if r.windowPassed() {
 		for _, p := range items {
-			r.skip(p.item, "The maintenance window ended before the OS step.", true)
+			r.skipNow(p.item, "The maintenance window ended before the OS step.")
 		}
 		r.ev(protocol.StepOS, protocol.StepSkip, "The maintenance window ended, so no packages were installed.")
 		return
@@ -748,7 +778,7 @@ func (r *runner) osStep(items []planned) {
 	}
 	if len(pkgs) == 0 {
 		for _, p := range items {
-			r.skip(p.item, "Nothing to install directly; it comes with another update.", false)
+			r.skipNothing(p.item, "Nothing to install directly; it comes with another update.")
 		}
 		return
 	}
@@ -802,14 +832,14 @@ func (r *runner) osStep(items []planned) {
 	for _, d := range dropped {
 		for _, p := range items {
 			if p.item.Subject == d {
-				r.skip(p.item, "A newer version replaced it after this run was planned; it's in the next run.", true)
+				r.skipNow(p.item, "A newer version replaced it after this run was planned; it's in the next run.")
 			}
 		}
 	}
 	if simErr != "" {
 		for _, p := range items {
 			if !slices.Contains(dropped, p.item.Subject) {
-				r.skip(p.item, simErr, true)
+				r.skipNow(p.item, simErr)
 			}
 		}
 		r.ev(protocol.StepOS, protocol.StepWarn, simErr+" No packages were installed.")
@@ -1152,7 +1182,7 @@ func (r *runner) imageStep(items []planned) {
 		sort.Slice(ps, func(i, j int) bool { return ps[i].item.Subject < ps[j].item.Subject })
 		skipAll := func(reason string) {
 			for _, p := range ps {
-				r.skip(p.item, reason, true)
+				r.skipNow(p.item, reason)
 			}
 			r.ev(protocol.StepImages, protocol.StepSkip, name+": "+reason)
 		}
@@ -1187,7 +1217,7 @@ func (r *runner) imageStep(items []planned) {
 		var run []planned
 		for _, p := range ps {
 			if why := notRunning(r.before, name, p.img.Service); why != "" {
-				r.skip(p.item, why, true)
+				r.skipNow(p.item, why)
 				r.ev(protocol.StepImages, protocol.StepSkip, fmt.Sprintf("%s/%s: %s", name, p.img.Service, why))
 				continue
 			}
@@ -1265,15 +1295,15 @@ func (r *runner) project(name string, ps []planned) {
 	// One item at a time, so a red check undoes only the update that broke.
 	for _, p := range ps {
 		if r.stopped {
-			r.skip(p.item, "The run stopped before this update.", true)
+			r.skipNow(p.item, "The run stopped before this update.")
 			continue
 		}
 		if r.windowPassed() {
-			r.skip(p.item, "The maintenance window ended before this update's turn.", true)
+			r.skipNow(p.item, "The maintenance window ended before this update's turn.")
 			continue
 		}
 		if why := r.policyChanged(); why != "" {
-			r.skip(p.item, why, true)
+			r.skipNow(p.item, why)
 			continue
 		}
 		r.imageItem(name, pi, ov, p)
@@ -1430,7 +1460,7 @@ func (r *runner) imageItem(name string, pi ProjectInfo, ov Override, p planned) 
 	u := p.img
 	si, ok := pi.Services[u.Service]
 	if !ok || si.ImageID == "" {
-		r.skip(p.item, "The service isn't running any more.", true)
+		r.skipNow(p.item, "The service isn't running any more.")
 		return
 	}
 	oldHash, _ := si.ConfigHash()
@@ -1439,7 +1469,7 @@ func (r *runner) imageItem(name string, pi ProjectInfo, ov Override, p planned) 
 		repo, _ = splitRef(svc.Image)
 	}
 	if u.ToDigest == "" {
-		r.skip(p.item, "The new version's digest couldn't be confirmed when planning, so it waits for the next run.", true)
+		r.skipNow(p.item, "The new version's digest couldn't be confirmed when planning, so it waits for the next run.")
 		return
 	}
 	target := repo + "@" + u.ToDigest
@@ -1470,7 +1500,7 @@ func (r *runner) imageItem(name string, pi ProjectInfo, ov Override, p planned) 
 		// updated again.
 		newOv[u.Service] = repo + ":" + u.ToTag
 		if err := WriteOverride(pi.Override, newOv); err != nil {
-			r.skip(p.item, "Couldn't write "+OverrideName+" ("+err.Error()+"). Nothing changed.", true)
+			r.skipNow(p.item, "Couldn't write "+OverrideName+" ("+err.Error()+"). Nothing changed.")
 			r.ev(protocol.StepImages, protocol.StepWarn, fmt.Sprintf("Couldn't write %s; %s stays as it is.", pi.Override, u.Service))
 			return
 		}
@@ -1496,7 +1526,7 @@ func (r *runner) imageItem(name string, pi ProjectInfo, ov Override, p planned) 
 	}
 	if newID == si.ImageID {
 		r.restoreBeforeUp(ch, ov, "")
-		r.skip(p.item, "It already runs this exact image, so it wasn't recreated.", false)
+		r.skipNothing(p.item, "It already runs this exact image, so it wasn't recreated.")
 		return
 	}
 	ch.NewImageID = newID
@@ -1584,7 +1614,7 @@ func (r *runner) restoreBeforeUp(ch Change, ov Override, reason string) {
 		}
 	}
 	if reason != "" {
-		r.skip(ch.Item, reason, true)
+		r.skipNow(ch.Item, reason)
 	}
 }
 
