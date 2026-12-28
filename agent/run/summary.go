@@ -89,7 +89,21 @@ func shortVersion(v string) string {
 	return v
 }
 
-// summary is the one plain sentence (or two) for the run record and emails.
+// staying says how many pending updates a standing rule leaves alone, so a
+// clean run doesn't read as "fully up to date". "" if there are none.
+func (r *runner) staying() string {
+	switch n := len(r.standing); n {
+	case 0:
+		return ""
+	case 1:
+		return "1 update stays as it is; the run record says why."
+	default:
+		return fmt.Sprintf("%d updates stay as they are; the run record says why.", n)
+	}
+}
+
+// summary is the few plain sentences for the run record and emails. A
+// stopped run's says only why it stopped.
 func (r *runner) summary() string {
 	res := r.res
 	healthy := fmt.Sprintf("All %s healthy.", plural(r.lastRunning, "container", "containers"))
@@ -109,6 +123,11 @@ func (r *runner) summary() string {
 	if r.kernel && !r.dry && len(res.Applied) > 0 {
 		kernel = "The new kernel takes effect after the next reboot."
 	}
+	stay := r.staying()
+	nothing := "Nothing to update."
+	if stay != "" {
+		nothing = "Nothing to update automatically."
+	}
 	switch {
 	case r.stopped && r.dry:
 		return "Dry run stopped: " + lowerFirst(firstSentence(res.FrozenReason)) + " Nothing was changed."
@@ -116,9 +135,9 @@ func (r *runner) summary() string {
 		return "Stopped: " + lowerFirst(firstSentence(res.FrozenReason)) + " The server is frozen until you unfreeze it."
 	case r.dry:
 		if c := changesPhrase(res.Applied); c != "" {
-			return "Dry run: would update " + c + ". Nothing was changed."
+			return join("Dry run: would update "+c+".", stay, "Nothing was changed.")
 		}
-		return "Dry run: nothing to update. Nothing was changed."
+		return join("Dry run: "+lowerFirst(nothing), stay, "Nothing was changed.")
 	case len(r.undone) > 0:
 		var parts []string
 		for _, u := range r.undone {
@@ -137,18 +156,18 @@ func (r *runner) summary() string {
 		if c := changesPhrase(res.Applied); c != "" {
 			rest = "Updated " + c + "."
 		}
-		return join(strings.Join(parts, " "), rest, kernel)
+		return join(strings.Join(parts, " "), rest, kernel, stay)
 	}
 	c := changesPhrase(res.Applied)
 	if c == "" {
 		if r.approvedSkipped > 0 {
-			return join(fmt.Sprintf("Nothing was updated; %s skipped (see the run record).", plural(r.approvedSkipped, "approved update was", "approved updates were")), healthy)
+			return join(fmt.Sprintf("Nothing was updated; %s skipped (see the run record).", plural(r.approvedSkipped, "approved update was", "approved updates were")), healthy, stay)
 		}
-		return join("Nothing to update.", healthy)
+		return join(nothing, healthy, stay)
 	}
 	out := join("Updated "+c+".", healthy, kernel)
 	if r.approvedSkipped > 0 {
 		out = join(out, fmt.Sprintf("%s skipped; see the run record.", plural(r.approvedSkipped, "approved update was", "approved updates were")))
 	}
-	return out
+	return join(out, stay)
 }
