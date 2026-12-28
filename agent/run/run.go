@@ -121,6 +121,9 @@ func dur(d, def time.Duration) time.Duration {
 type planned struct {
 	item protocol.Item
 	img  *discover.ImageUpdate
+	// pkgs are the apt packages the item stands for, filled in by osStep:
+	// one for an OS item, all of the kernel's for the kernel item.
+	pkgs []string
 }
 
 type runner struct {
@@ -145,7 +148,7 @@ type runner struct {
 	stopped         bool
 	undone          []undoneNote
 	lastRunning     int
-	kernel          bool
+	kernel          bool // this run installed the new kernel
 
 	planned      []protocol.Item          // every item the run meant to apply
 	left         map[string]leftPkg       // packages listed as left behind at planning
@@ -757,17 +760,19 @@ func (r *runner) osStep(items []planned) {
 	var pkgs []host.PkgVersion
 	// Security updates first in the list; apt installs them in one transaction.
 	sort.SliceStable(items, func(i, j int) bool { return items[i].item.Security && !items[j].item.Security })
-	for _, p := range items {
+	for i := range items {
+		p := &items[i]
 		switch p.item.Layer {
 		case protocol.LayerOS:
+			p.pkgs = []string{p.item.Subject}
 			allowed[p.item.Subject] = true
 			if p.item.From != "" {
 				pkgs = append(pkgs, host.PkgVersion{Name: p.item.Subject, Version: p.item.To})
 			}
 		case protocol.LayerKernel:
-			r.kernel = true
 			for _, u := range r.in.Apt.Upgrades {
 				if classify.IsKernelPackage(u.Package) {
+					p.pkgs = append(p.pkgs, u.Package)
 					allowed[u.Package] = true
 					if u.From != "" && host.ValidPinned(host.PkgVersion{Name: u.Package, Version: u.To}) {
 						pkgs = append(pkgs, host.PkgVersion{Name: u.Package, Version: u.To})
@@ -829,31 +834,25 @@ func (r *runner) osStep(items []planned) {
 	// Simulate the exact install first (read-only): it must touch only
 	// planned packages and remove nothing.
 	pkgs, inst, dropped, simErr := r.simulate(pkgs, allowed)
-	for _, d := range dropped {
-		for _, p := range items {
-			if p.item.Subject == d {
-				r.skipNow(p.item, "A newer version replaced it after this run was planned; it's in the next run.")
-			}
-		}
-	}
+	// What happened to an item is read from its packages, not its subject:
+	// the kernel item is several of them.
+	items = r.skipReplaced(items, named, dropped)
 	if simErr != "" {
 		for _, p := range items {
-			if !slices.Contains(dropped, p.item.Subject) {
-				r.skipNow(p.item, simErr)
-			}
+			r.skipNow(p.item, simErr)
 		}
 		r.ev(protocol.StepOS, protocol.StepWarn, simErr+" No packages were installed.")
 		return
 	}
 	if len(pkgs) == 0 {
+		r.ev(protocol.StepOS, protocol.StepSkip, "Newer versions replaced these packages after this run was planned, so no packages were installed.")
 		return
 	}
+	items = r.skipKernelNotComing(items, inst, dropped)
 	if r.dry {
 		r.ev(protocol.StepOS, protocol.StepOK, fmt.Sprintf("Would upgrade %s. apt's simulation shows no other changes.", pkgCount(pkgNames(inst))))
 		for _, p := range items {
-			if !slices.Contains(dropped, p.item.Subject) {
-				r.applied(p.item)
-			}
+			r.applied(p.item)
 		}
 		return
 	}
@@ -891,9 +890,14 @@ func (r *runner) osStep(items []planned) {
 		return
 	}
 	for _, p := range items {
-		if !slices.Contains(dropped, p.item.Subject) {
-			r.applied(p.item)
+		if p.item.Layer == protocol.LayerKernel {
+			if !r.kernelInstalled(p, inst) {
+				r.skipNow(p.item, "apt-get finished, but dpkg doesn't show this kernel as installed. Check with `sudo dpkg --audit`.")
+				continue
+			}
+			r.kernel = true
 		}
+		r.applied(p.item)
 	}
 	msg := fmt.Sprintf("Upgraded %s.", pkgCount(r.upgraded(pkgs, inst)))
 	if r.kernel {
@@ -915,6 +919,77 @@ func (r *runner) osStep(items []planned) {
 	}
 	r.lastRunning = res.Running
 	r.ev(protocol.StepVerify, protocol.StepOK, fmt.Sprintf("Still healthy after the OS updates: %d containers running.", res.Running))
+}
+
+const reasonReplaced = "A newer version replaced it after this run was planned; it's in the next run."
+
+// skipReplaced skips the items whose packages were all dropped by simulate
+// and returns the others. named are the packages given to apt; an item
+// without one (a new package another update brings) is never dropped.
+func (r *runner) skipReplaced(items []planned, named map[string]bool, dropped []string) []planned {
+	var rest []planned
+	for _, p := range items {
+		asked, gone := 0, 0
+		for _, n := range p.pkgs {
+			if named[n] {
+				asked++
+			}
+			if slices.Contains(dropped, n) {
+				gone++
+			}
+		}
+		if gone > 0 && gone == asked {
+			r.skipNow(p.item, reasonReplaced)
+			continue
+		}
+		rest = append(rest, p)
+	}
+	return rest
+}
+
+// skipKernelNotComing skips the kernel item when apt's simulation doesn't
+// install its kernel image, and returns the others. Some of the kernel's
+// packages can still go in (its headers, say); that isn't a new kernel.
+func (r *runner) skipKernelNotComing(items []planned, inst []host.PkgVersion, dropped []string) []planned {
+	var rest []planned
+	for _, p := range items {
+		if _, ok := kernelImage(p, inst); p.item.Layer != protocol.LayerKernel || ok {
+			rest = append(rest, p)
+			continue
+		}
+		why := "apt doesn't install this kernel with the planned packages, so it's left for the next run."
+		if slices.ContainsFunc(p.pkgs, func(n string) bool { return slices.Contains(dropped, n) }) {
+			why = reasonReplaced
+		}
+		r.skipNow(p.item, why)
+	}
+	return rest
+}
+
+// kernelImage finds the package in inst that is the kernel item's kernel:
+// the image package of its release or, when only a metapackage is pending,
+// that one. The item's To is "6.8.0-50-generic", "6.1.0-28-amd64 (6.1.119-1)"
+// (a rebuild of the running release) or "linux-image-generic".
+func kernelImage(p planned, inst []host.PkgVersion) (host.PkgVersion, bool) {
+	to, _, _ := strings.Cut(p.item.To, " (")
+	for _, i := range inst {
+		if release, ok := collect.KernelRelease(i.Name); i.Name == to || (ok && release == to) {
+			return i, true
+		}
+	}
+	return host.PkgVersion{}, false
+}
+
+// kernelInstalled reports whether dpkg has the kernel item's image at the
+// version apt's simulation said (dpkg-query, read-only).
+func (r *runner) kernelInstalled(p planned, inst []host.PkgVersion) bool {
+	img, ok := kernelImage(p, inst)
+	if !ok {
+		return false
+	}
+	now, err := r.installed([]host.PkgVersion{img})
+	st := now[img.Name]
+	return err == nil && st.version == img.Version && st.status == "installed"
 }
 
 type pkgState struct{ version, status string }
