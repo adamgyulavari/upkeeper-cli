@@ -80,6 +80,7 @@ func TestKernelReplacedAfterPlanning(t *testing.T) {
 		for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
 			t.Run(tc.name+"/"+string(mode), func(t *testing.T) {
 				ev := setup(t)
+				ev.golden(t)
 				pendingKernel(ev, tc.gone...)
 				res := ev.run(ev.job(mode, tc.approved...))
 				if res.Outcome != tc.outcome {
@@ -123,6 +124,7 @@ func TestKernelReplacedAfterPlanning(t *testing.T) {
 // apt said it would add the kernel image, but dpkg doesn't have it.
 func TestKernelNotInDpkgIsNotApplied(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	pendingKernel(ev)
 	delete(ev.w.AlsoUpgrades, kernelImg)
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, kernelKey))
@@ -136,6 +138,7 @@ func TestKernelNotInDpkgIsNotApplied(t *testing.T) {
 // new kernel, and a replaced package is listed once.
 func TestKernelNotPromisedWhenAptFails(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	pendingKernel(ev, "linux-image-virtual", "linux-headers-virtual")
 	key := ev.versionBump()
 	ev.w.AptInstallErr = errors.New("apt-get: exit status 100")
@@ -151,6 +154,7 @@ func TestKernelNotPromisedWhenAptFails(t *testing.T) {
 // The simulation of what's left fails: the replaced kernel keeps its own reason.
 func TestReplacedKernelKeepsItsReasonWhenSimulationFails(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	pendingKernel(ev, "linux-image-virtual", "linux-headers-virtual")
 	ev.w.AptSimExtra = append(ev.w.AptSimExtra, "Remv libfoo1 [1.0]")
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, kernelKey))
@@ -176,6 +180,7 @@ func TestKernelItemWithoutANewRelease(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				ev := setup(t)
+				ev.golden(t)
 				ev.w.Apt = append(ev.w.Apt, noble(tc.pkg, tc.from, tc.to))
 				ev.w.AptGone[tc.pkg] = gone
 				res := ev.run(ev.job(protocol.ModeAuto, opensslKey, tc.key))

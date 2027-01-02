@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -169,10 +170,11 @@ func (w *World) AddService(project, service, image string, port int) *Container 
 	w.Compose[project][service] = image
 	var b strings.Builder
 	b.WriteString("services:\n")
-	for s, img := range w.Compose[project] {
-		fmt.Fprintf(&b, "  %s:\n    image: %s\n", s, img)
+	for _, s := range slices.Sorted(maps.Keys(w.Compose[project])) {
+		fmt.Fprintf(&b, "  %s:\n    image: %s\n", s, w.Compose[project][s])
 	}
 	os.WriteFile(filepath.Join(dir, "compose.yml"), []byte(b.String()), 0o644)
+	os.Chmod(filepath.Join(dir, "compose.yml"), 0o644) // whatever the umask
 	id := "sha256:" + image
 	w.Images[image] = id
 	c := &Container{ID: w.newID(), Project: project, Service: service, ImageID: id, State: "running", Health: "healthy", Port: port,

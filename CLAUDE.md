@@ -11,3 +11,5 @@ Rules:
 6. User-facing text (reasons, risk messages): calm, plain, concrete, no exclamation marks, no claims we can't prove.
 
 Run `go vet ./... && go test ./...` before pushing.
+
+The run engine's tests compare each scenario with a golden run record in `agent/run/testdata/golden` (events, writes, record, files left). If a change to them is meant, run `go test ./agent/run -update` as a normal user and review the diff.

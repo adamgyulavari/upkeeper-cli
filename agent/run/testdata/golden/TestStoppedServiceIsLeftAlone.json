@@ -1,0 +1,128 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 1 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 image to apply, 1 skipped.",
+          "detail": {
+            "images": "1",
+            "os": "0"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "images",
+          "status": "skip",
+          "message": "app/web: It wasn't running when the run started (stopped, or a job that had finished), so upkeeper.sh doesn't start it."
+        }
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "Nothing changed, so there's nothing to check."
+        }
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "partial",
+      "applied": [],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "3.0.13-0ubuntu3.4",
+            "to": "3.0.13-0ubuntu3.5",
+            "security": true,
+            "decision": "auto",
+            "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+          },
+          "reason": "Not approved for automatic runs in the dashboard."
+        },
+        {
+          "item": {
+            "layer": "image",
+            "subject": "app/web",
+            "from": "latest@111111111111",
+            "to": "latest@333333333333",
+            "decision": "auto",
+            "reason": "New image published under the same tag (latest). Pulled in the weekly run; if the service doesn't come back healthy, the previous image is put back."
+          },
+          "reason": "It wasn't running when the run started (stopped, or a job that had finished), so upkeeper.sh doesn't start it."
+        }
+      ],
+      "frozen": false,
+      "summary": "Nothing was updated; 1 approved update was skipped (see the run record). All 1 container healthy. 1 update stays as it is; the run record says why.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

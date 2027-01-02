@@ -35,6 +35,7 @@ func TestLeftBehindPackagesAreListed(t *testing.T) {
 	for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
 		t.Run(string(mode), func(t *testing.T) {
 			ev := setup(t)
+			ev.golden(t)
 			fieldTestApt(ev)
 			res := ev.run(ev.job(mode, opensslKey))
 			if res.Outcome != protocol.OutcomeDone {
@@ -111,6 +112,7 @@ func TestApprovedThenHeldIsListedAsHeld(t *testing.T) {
 // When apt's answers can't be read, the packages are still listed.
 func TestLeftBehindWithoutVersions(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.KeptBack = []string{"libfoo1"}
 	res := ev.run(ev.job(protocol.ModeDryRun, opensslKey))
 	if r := skipReason(res, "libfoo1"); !strings.HasPrefix(r, "Needs packages to be added or removed") {
@@ -124,6 +126,7 @@ func TestLeftBehindWithoutVersions(t *testing.T) {
 // Docker's packages are reported with the Docker Engine item, not here.
 func TestLeftBehindSkipsDockerPackages(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.KeptBack = []string{"containerd.io", "docker-ce"}
 	res := ev.run(ev.job(protocol.ModeDryRun, opensslKey))
 	if skipReason(res, "containerd.io") != "" || skipReason(res, "docker-ce") != "" {
@@ -138,6 +141,7 @@ func TestLeftBehindUpgradedByTheRunIsNotListed(t *testing.T) {
 	for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
 		t.Run(string(mode), func(t *testing.T) {
 			ev := setup(t)
+			ev.golden(t)
 			fieldTestApt(ev)
 			ev.w.AlsoUpgrades = map[string]string{"ubuntu-advantage-tools": "32.3"}
 			res := ev.run(ev.job(mode, opensslKey))
@@ -165,6 +169,7 @@ func TestLeftBehindUpgradedByTheRunIsNotListed(t *testing.T) {
 // applied and listed once, as planned, never also as left behind.
 func TestPlannedPackageIsNotLeftBehind(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.KeptBack = []string{"openssl"}
 	ev.w.Candidates = map[string]string{"openssl": "3.0.13-0ubuntu3.5"}
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
@@ -180,6 +185,7 @@ func TestPlannedPackageIsNotLeftBehind(t *testing.T) {
 // doesn't cost the other packages theirs.
 func TestLeftBehindMultiarchName(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.KeptBack = []string{"libfoo1", "libfoo1:i386"}
 	ev.w.Installed["libfoo1"] = "1.0"
 	ev.w.Candidates = map[string]string{"libfoo1": "1.1"}

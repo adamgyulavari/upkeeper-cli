@@ -34,6 +34,7 @@ func skipReason(res protocol.RunResult, subject string) string {
 // H-01: a stopped service (or a finished one-shot job) is never started.
 func TestStoppedServiceIsLeftAlone(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	fkey := ev.floating()
 	c := ev.w.Container("app", "web")
 	c.State, c.Health, c.RestartPolicy = "exited", "none", "no"
@@ -49,6 +50,7 @@ func TestStoppedServiceIsLeftAlone(t *testing.T) {
 // B-01: compose files edited since the last `up` → skip with a risk.
 func TestComposeDriftSkipsProject(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.Drift["app/redis"] = "volumes changed"
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -85,6 +87,7 @@ func TestComposeDriftSkipsProject(t *testing.T) {
 // B-01: variables set in a shell when the project was started.
 func TestUnsetVariablesSkipProject(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.Unset["app"] = []string{"DB_PASSWORD"}
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -96,6 +99,7 @@ func TestUnsetVariablesSkipProject(t *testing.T) {
 // B-01: started with --scale.
 func TestScaledServiceSkipsProject(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.AddService("app", "redis", "redis:7.4.1", 0) // a second container
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -107,6 +111,7 @@ func TestScaledServiceSkipsProject(t *testing.T) {
 // H-02: after one version update the project is still updatable.
 func TestSecondUpdateAfterOverride(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	if res := ev.run(ev.job(protocol.ModeAuto, key)); res.Outcome != protocol.OutcomeDone {
 		t.Fatalf("first: %+v", res)
@@ -128,6 +133,7 @@ func TestOverrideWriteErrorChangesNothing(t *testing.T) {
 		t.Skip("root can write a read-only directory")
 	}
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	dir := filepath.Join(ev.w.Root, "app")
 	os.Chmod(dir, 0o555)
@@ -141,6 +147,7 @@ func TestOverrideWriteErrorChangesNothing(t *testing.T) {
 // H-04: a job container that finishes on its own doesn't freeze the server.
 func TestFinishedJobDoesntFreeze(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	c := ev.w.AddService("cron", "backup", "restic:0.17.0", 0)
 	c.RestartPolicy = "no"
 	ev.e.Runner = hookRunner{ev, func() { c.State, c.ExitCode = "exited", 0 }}
@@ -150,6 +157,7 @@ func TestFinishedJobDoesntFreeze(t *testing.T) {
 	}
 	// The same container failing (exit 1) is a real problem.
 	ev2 := setup(t)
+	ev2.golden(t, "failed")
 	c2 := ev2.w.AddService("cron", "backup", "restic:0.17.0", 0)
 	c2.RestartPolicy = "no"
 	ev2.e.Runner = hookRunner{ev2, func() { c2.State, c2.ExitCode = "exited", 1 }}
@@ -174,6 +182,7 @@ func (h hookRunner) Run(ctx context.Context, name string, args ...string) ([]byt
 // H-05: a healthcheck that can't report within the longest wait skips the project.
 func TestSlowHealthcheckSkipsProject(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.Container("app", "redis").HealthFirst = 15 * time.Minute
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -189,6 +198,7 @@ func (panicPlanner) Plan(context.Context) (protocol.Report, classify.Input) { pa
 // M-04: a panic still returns a deliverable result.
 func TestPanicResultNamesTheJob(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.e.Planner = panicPlanner{}
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 	if res.JobID != "job_1" || res.Outcome != protocol.OutcomeStopped || !res.Frozen || res.Summary == "" {
@@ -199,6 +209,7 @@ func TestPanicResultNamesTheJob(t *testing.T) {
 // M-07: a stop during the project check leaves the update in place and freezes, without undo.
 func TestInterruptedCheckDoesntUndo(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ctx, cancel := context.WithCancel(context.Background())
 	n := 0
@@ -209,7 +220,7 @@ func TestInterruptedCheckDoesntUndo(t *testing.T) {
 		}
 		return ev.clock.Sleep(c, d)
 	}
-	res := ev.e.Run(ctx, ev.job(protocol.ModeAuto, key), func(protocol.RunEvent) {})
+	res := ev.runCtx(ctx, ev.job(protocol.ModeAuto, key))
 	if len(res.Undone) != 0 || !res.Frozen || !strings.Contains(res.FrozenReason, "was stopped") {
 		t.Fatalf("%+v %v", res, ev.w.Calls)
 	}
@@ -227,6 +238,7 @@ func TestInterruptedCheckDoesntUndo(t *testing.T) {
 // M-01: an image that was put back isn't tried again.
 func TestUndoneImageIsRemembered(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.CrashLoop["sha256:redis-7.4.2"] = true
 	if res := ev.run(ev.job(protocol.ModeAuto, key)); res.Outcome != protocol.OutcomeUndone {
@@ -243,6 +255,7 @@ func TestUndoneImageIsRemembered(t *testing.T) {
 // Docker installed but not answering: pre-flight fails.
 func TestPreflightFailsWithoutDocker(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.NoDocker = true
 	ev.e.DockerInstalled = func() bool { return true }
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
@@ -254,6 +267,7 @@ func TestPreflightFailsWithoutDocker(t *testing.T) {
 // Approved items a stopped run didn't reach are listed as skipped.
 func TestStoppedRunListsUnreachedItems(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.e.Runner = breakAfterInstall{ev.w}
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, key))
@@ -265,6 +279,7 @@ func TestStoppedRunListsUnreachedItems(t *testing.T) {
 // The daily security run lists approved non-security items as skipped.
 func TestSecurityRunListsOthers(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	j := ev.job(protocol.ModeAuto, opensslKey, key)
 	j.SecurityOnly = true

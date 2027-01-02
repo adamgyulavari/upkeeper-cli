@@ -1,0 +1,330 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 3 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "3",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 package, the kernel and 1 image to apply, 4 skipped.",
+          "detail": {
+            "images": "1",
+            "os": "2"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "start",
+          "message": "Upgrading 2 packages, 1 of them for the kernel: openssl, linux-image-virtual."
+        }
+      },
+      {
+        "write": "systemctl stop apt-daily.timer"
+      },
+      {
+        "write": "systemctl stop apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Paused apt-daily.timer and apt-daily-upgrade.timer for the run; they're started again at the end."
+        }
+      },
+      {
+        "write": "apt-get update"
+      },
+      {
+        "write": "apt-get install openssl=3.0.13-0ubuntu3.5 linux-image-virtual=6.8.0.50.50"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Upgraded 2 packages, 1 of them for the kernel. The new kernel is used after the next reboot; this version doesn't reboot."
+        }
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Running services keep the old versions of updated libraries until they restart; this version doesn't restart them."
+        }
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server after the OS updates."
+        }
+      },
+      {
+        "event": {
+          "seq": 10,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "Still healthy after the OS updates: 3 containers running."
+        }
+      },
+      {
+        "event": {
+          "seq": 11,
+          "at": "<start+3m0s>",
+          "step": "images",
+          "status": "start",
+          "message": "app: updating 1 services.",
+          "detail": {
+            "dir": "<root>/srv/app",
+            "project": "app"
+          }
+        }
+      },
+      {
+        "write": "pull redis@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      {
+        "write": "tag sha256:redis-7.4.2 redis:7.4.2"
+      },
+      {
+        "event": {
+          "seq": 12,
+          "at": "<start+3m0s>",
+          "step": "images",
+          "status": "ok",
+          "message": "Pulled redis 7.4.2.",
+          "detail": {
+            "expected_config_hash": "cfd1d42882f01e1b284fc46ab4a14116994a87d9af67faea767c896b6f7987d8",
+            "image": "redis@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "service": "redis"
+          }
+        }
+      },
+      {
+        "write": "compose up app redis files=2"
+      },
+      {
+        "event": {
+          "seq": 13,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking app for 3m0s."
+        }
+      },
+      {
+        "event": {
+          "seq": 14,
+          "at": "<start+6m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "app is healthy with redis 7.4.2."
+        }
+      },
+      {
+        "event": {
+          "seq": 15,
+          "at": "<start+6m0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server against the state recorded at the start."
+        }
+      },
+      {
+        "event": {
+          "seq": 16,
+          "at": "<start+7m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "All 3 containers healthy."
+        }
+      },
+      {
+        "write": "systemctl start apt-daily.timer"
+      },
+      {
+        "write": "systemctl start apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 17,
+          "at": "<start+7m0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Started apt-daily.timer and apt-daily-upgrade.timer again."
+        }
+      },
+      {
+        "event": {
+          "seq": 18,
+          "at": "<start+7m0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "done",
+      "applied": [
+        {
+          "layer": "os",
+          "subject": "openssl",
+          "from": "3.0.13-0ubuntu3.4",
+          "to": "3.0.13-0ubuntu3.5",
+          "security": true,
+          "decision": "auto",
+          "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+        },
+        {
+          "layer": "kernel",
+          "subject": "kernel",
+          "from": "6.8.0-49-generic",
+          "to": "linux-image-virtual",
+          "decision": "auto",
+          "reason": "New kernel. Automatic runs install it; it's used from the next reboot, which this version leaves to you."
+        },
+        {
+          "layer": "image",
+          "subject": "app/redis",
+          "from": "7.4.1",
+          "to": "7.4.2",
+          "decision": "auto",
+          "reason": "Patch release (7.4.1 → 7.4.2). Pulled in the weekly run; if the service doesn't come back healthy, the previous image is put back."
+        }
+      ],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "docker",
+            "subject": "containerd.io",
+            "from": "1.7.27-1",
+            "to": "1.7.28-1",
+            "decision": "auto",
+            "reason": "Update to containerd.io, which comes with Docker Engine. This version doesn't update Docker's packages yet; it's shown so you can plan for it."
+          },
+          "reason": "This agent version doesn't update Docker Engine yet, so Docker stays as it is."
+        },
+        {
+          "item": {
+            "layer": "docker",
+            "subject": "docker-ce",
+            "from": "28.3.2",
+            "to": "28.3.3",
+            "decision": "auto",
+            "reason": "Patch release within Docker 28.3. This version doesn't update Docker Engine yet; it's shown so you can plan for it."
+          },
+          "reason": "This agent version doesn't update Docker Engine yet, so Docker stays as it is."
+        },
+        {
+          "item": {
+            "layer": "os",
+            "subject": "archive.ubuntu.com",
+            "from": "",
+            "to": "",
+            "decision": "never",
+            "reason": "From a third-party repository (archive.ubuntu.com): plugn. upkeeper.sh only updates Ubuntu's own packages."
+          },
+          "reason": "From a third-party repository (archive.ubuntu.com): plugn. upkeeper.sh only updates Ubuntu's own packages."
+        },
+        {
+          "item": {
+            "layer": "os",
+            "subject": "download.docker.com",
+            "from": "",
+            "to": "",
+            "decision": "never",
+            "reason": "From a third-party repository (download.docker.com): containerd.io. upkeeper.sh only updates Ubuntu's own packages."
+          },
+          "reason": "From a third-party repository (download.docker.com): containerd.io. upkeeper.sh only updates Ubuntu's own packages."
+        }
+      ],
+      "frozen": false,
+      "summary": "Updated 1 package, the kernel and 1 image. All 3 containers healthy. The new kernel takes effect after the next reboot. 3 updates stay as they are; the run record says why.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+7m0s>"
+    },
+    "files": {
+      "srv/(standalone)/compose.yml (0644)": [
+        "services:",
+        "  dokku.postgres.db-1:",
+        "    image: dokku/postgres:0.7.2-pg16"
+      ],
+      "srv/app/compose.override.upkeeper.yml (0644)": [
+        "# Written by upkeeper.sh. Please don't edit this file by hand.",
+        "#",
+        "# It holds the image versions upkeeper.sh updated in this Compose project.",
+        "# Your own compose files are not changed: upkeeper.sh adds this file after",
+        "# them (-f) when it runs `docker compose up`.",
+        "#",
+        "# If you run docker compose yourself, add `-f compose.override.upkeeper.yml` after",
+        "# your own files, or copy these tags into your compose file to make them",
+        "# permanent and then delete the entry here.",
+        "services:",
+        "  redis:",
+        "    image: \"redis:7.4.2\""
+      ],
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/project-risks.json (0600)": {},
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

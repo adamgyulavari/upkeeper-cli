@@ -1,0 +1,205 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 image to apply, 1 skipped.",
+          "detail": {
+            "images": "1",
+            "os": "0"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "images",
+          "status": "start",
+          "message": "app: updating 1 services.",
+          "detail": {
+            "dir": "<root>/srv/app",
+            "project": "app"
+          }
+        }
+      },
+      {
+        "write": "pull nginx@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      {
+        "write": "tag sha256:nginx-new nginx:latest"
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "images",
+          "status": "ok",
+          "message": "Pulled web (new latest image).",
+          "detail": {
+            "expected_config_hash": "878ae30d4c5469239b0696e64d886b65b499df5dec9495557e0dbc008bd57c16",
+            "image": "nginx@sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "service": "web"
+          }
+        }
+      },
+      {
+        "write": "compose up app web files=1"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking app for 3m0s."
+        }
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "images",
+          "status": "fail",
+          "message": "web (new latest image) didn't come back healthy: app/web reports unhealthy."
+        }
+      },
+      {
+        "write": "tag sha256:nginx:latest nginx:latest"
+      },
+      {
+        "write": "compose up app web files=1"
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+3m0s>",
+          "step": "images",
+          "status": "undo",
+          "message": "Put the previous image of web back; it's healthy again.",
+          "detail": {
+            "service": "web"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 10,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server against the state recorded at the start."
+        }
+      },
+      {
+        "event": {
+          "seq": 11,
+          "at": "<start+4m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "All 2 containers healthy."
+        }
+      },
+      {
+        "event": {
+          "seq": 12,
+          "at": "<start+4m0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "undone",
+      "applied": [],
+      "undone": [
+        {
+          "layer": "image",
+          "subject": "app/web",
+          "from": "latest@111111111111",
+          "to": "latest@333333333333",
+          "decision": "auto",
+          "reason": "New image published under the same tag (latest). Pulled in the weekly run; if the service doesn't come back healthy, the previous image is put back."
+        }
+      ],
+      "skipped": [
+        {
+          "item": {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "3.0.13-0ubuntu3.4",
+            "to": "3.0.13-0ubuntu3.5",
+            "security": true,
+            "decision": "auto",
+            "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+          },
+          "reason": "Not approved for automatic runs in the dashboard."
+        }
+      ],
+      "frozen": false,
+      "summary": "The new web image (latest) didn't come back healthy, so the previous one is running again. Nothing else changed. 1 update stays as it is; the run record says why.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+4m0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/project-risks.json (0600)": {},
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      },
+      "state/undone-images.json (0600)": {
+        "app/web": {
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "at": "<start+3m0s>"
+        }
+      }
+    }
+  }
+]

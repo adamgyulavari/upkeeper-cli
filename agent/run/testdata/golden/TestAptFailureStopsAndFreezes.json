@@ -1,0 +1,198 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 package and 1 image to apply, 0 skipped.",
+          "detail": {
+            "images": "1",
+            "os": "1"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "start",
+          "message": "Upgrading 1 package: openssl."
+        }
+      },
+      {
+        "write": "systemctl stop apt-daily.timer"
+      },
+      {
+        "write": "systemctl stop apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Paused apt-daily.timer and apt-daily-upgrade.timer for the run; they're started again at the end."
+        }
+      },
+      {
+        "write": "apt-get update"
+      },
+      {
+        "write": "apt-get install openssl=3.0.13-0ubuntu3.5"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "fail",
+          "message": "apt-get stopped with an error while upgrading packages (apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)). Some packages may be only partly installed; check with `sudo dpkg --audit`. OS updates can't be undone automatically."
+        }
+      },
+      {
+        "write": "systemctl start apt-daily.timer"
+      },
+      {
+        "write": "systemctl start apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Started apt-daily.timer and apt-daily-upgrade.timer again."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "stopped",
+      "applied": [],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "3.0.13-0ubuntu3.4",
+            "to": "3.0.13-0ubuntu3.5",
+            "security": true,
+            "decision": "auto",
+            "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+          },
+          "reason": "The run stopped before this update, so it wasn't applied."
+        },
+        {
+          "item": {
+            "layer": "image",
+            "subject": "app/redis",
+            "from": "7.4.1",
+            "to": "7.4.2",
+            "decision": "auto",
+            "reason": "Patch release (7.4.1 → 7.4.2). Pulled in the weekly run; if the service doesn't come back healthy, the previous image is put back."
+          },
+          "reason": "The run stopped before this update, so it wasn't applied."
+        }
+      ],
+      "frozen": true,
+      "frozen_reason": "apt-get stopped with an error while upgrading packages (apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)). Some packages may be only partly installed; check with `sudo dpkg --audit`. OS updates can't be undone automatically.",
+      "summary": "Stopped: apt-get stopped with an error while upgrading packages (apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)). The server is frozen until you unfreeze it.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/frozen.json (0600)": {
+        "frozen": true,
+        "reason": "apt-get stopped with an error while upgrading packages (apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)). Some packages may be only partly installed; check with `sudo dpkg --audit`. OS updates can't be undone automatically.",
+        "job_id": "job_1",
+        "at": "<start+0s>"
+      },
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  },
+  {
+    "call": "run",
+    "steps": [],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "rejected",
+      "applied": [],
+      "undone": [],
+      "skipped": [],
+      "frozen": false,
+      "summary": "Not run: this server is frozen since an earlier run: apt-get stopped with an error while upgrading packages (apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)). Some packages may be only partly installed; check with `sudo dpkg --audit`. OS updates can't be undone automatically. Run `sudo upkeeper unfreeze` on the server once it's checked.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/frozen.json (0600)": {
+        "frozen": true,
+        "reason": "apt-get stopped with an error while upgrading packages (apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)). Some packages may be only partly installed; check with `sudo dpkg --audit`. OS updates can't be undone automatically.",
+        "job_id": "job_1",
+        "at": "<start+0s>"
+      },
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

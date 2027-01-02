@@ -96,6 +96,7 @@ func TestPackageCountsAgree(t *testing.T) {
 		for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
 			t.Run(tc.name+"/"+string(mode), func(t *testing.T) {
 				ev := setup(t)
+				ev.golden(t)
 				tc.world(ev)
 				res := ev.run(ev.job(mode, approveAll(t, ev)...))
 				if res.Outcome != protocol.OutcomeDone || len(res.Applied) != tc.applied {
@@ -127,6 +128,7 @@ func TestPackageCountsAgree(t *testing.T) {
 // isn't counted as upgraded.
 func TestUpgradedCountsWhatDpkgHas(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	newPkg(ev, "libnew1", "1.0")
 	delete(ev.w.AlsoUpgrades, "libnew1")
 	res := ev.run(ev.job(protocol.ModeAuto, approveAll(t, ev)...))

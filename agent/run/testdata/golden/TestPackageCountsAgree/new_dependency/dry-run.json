@@ -1,0 +1,148 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 3 packages to apply, 0 skipped.",
+          "detail": {
+            "images": "0",
+            "os": "3"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "start",
+          "message": "Upgrading 3 packages: openssl, ubuntu-advantage-tools, ubuntu-pro-client."
+        }
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Would pause the apt timers and refresh the package lists (apt-get update)."
+        }
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Would upgrade 3 packages. apt's simulation shows no other changes."
+        }
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "Would check the whole server against the state recorded at the start."
+        }
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "dry-run",
+      "outcome": "done",
+      "applied": [
+        {
+          "layer": "os",
+          "subject": "openssl",
+          "from": "3.0.13-0ubuntu3.4",
+          "to": "3.0.13-0ubuntu3.5",
+          "security": true,
+          "decision": "auto",
+          "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+        },
+        {
+          "layer": "os",
+          "subject": "ubuntu-advantage-tools",
+          "from": "31.2",
+          "to": "32.3",
+          "decision": "auto",
+          "reason": "Regular update within Ubuntu 24.04. Applied in the weekly run and checked afterwards."
+        },
+        {
+          "layer": "os",
+          "subject": "ubuntu-pro-client",
+          "from": "",
+          "to": "32.3",
+          "decision": "auto",
+          "reason": "New package that another Ubuntu 24.04 update depends on. Installed with it in the weekly run."
+        }
+      ],
+      "undone": [],
+      "skipped": [],
+      "frozen": false,
+      "summary": "Dry run: would update 3 packages. Nothing was changed.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]
