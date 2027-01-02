@@ -29,6 +29,7 @@ func TestEveryAutoItemIsAppliedOrStanding(t *testing.T) {
 	for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
 		t.Run(string(mode), func(t *testing.T) {
 			ev := setup(t)
+			ev.golden(t)
 			ev.versionBump()
 			ev.w.Apt = append(ev.w.Apt,
 				noble("linux-image-virtual", "6.8.0.49.49", "6.8.0.50.50"),
@@ -135,6 +136,7 @@ func TestSummaryDoesNotCountWhatAptUpgradedAnyway(t *testing.T) {
 // Something going wrong still makes the run partial, next to the count.
 func TestSkippedByThisRunIsStillPartial(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	containerdPatch(ev)
 	ev.w.AptUpdateErr = errors.New("apt-get: exit status 100: E: Could not get lock /var/lib/apt/lists/lock")
 	res := ev.run(ev.job(protocol.ModeAuto, approveAll(t, ev)...))

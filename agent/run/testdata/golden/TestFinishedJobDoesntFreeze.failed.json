@@ -1,0 +1,180 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 3 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "3",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 package to apply, 0 skipped.",
+          "detail": {
+            "images": "0",
+            "os": "1"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "start",
+          "message": "Upgrading 1 package: openssl."
+        }
+      },
+      {
+        "write": "systemctl stop apt-daily.timer"
+      },
+      {
+        "write": "systemctl stop apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Paused apt-daily.timer and apt-daily-upgrade.timer for the run; they're started again at the end."
+        }
+      },
+      {
+        "write": "apt-get update"
+      },
+      {
+        "write": "apt-get install openssl=3.0.13-0ubuntu3.5"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Upgraded 1 package."
+        }
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Running services keep the old versions of updated libraries until they restart; this version doesn't restart them."
+        }
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server after the OS updates."
+        }
+      },
+      {
+        "event": {
+          "seq": 10,
+          "at": "<start+3m20s>",
+          "step": "verify",
+          "status": "fail",
+          "message": "After the OS updates: cron/backup isn't running (it was before the run). OS updates can't be undone automatically, so the run stopped here."
+        }
+      },
+      {
+        "write": "systemctl start apt-daily.timer"
+      },
+      {
+        "write": "systemctl start apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 11,
+          "at": "<start+3m20s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Started apt-daily.timer and apt-daily-upgrade.timer again."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "stopped",
+      "applied": [
+        {
+          "layer": "os",
+          "subject": "openssl",
+          "from": "3.0.13-0ubuntu3.4",
+          "to": "3.0.13-0ubuntu3.5",
+          "security": true,
+          "decision": "auto",
+          "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+        }
+      ],
+      "undone": [],
+      "skipped": [],
+      "frozen": true,
+      "frozen_reason": "After the OS updates: cron/backup isn't running (it was before the run). OS updates can't be undone automatically, so the run stopped here.",
+      "summary": "Stopped: after the OS updates: cron/backup isn't running (it was before the run). The server is frozen until you unfreeze it.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+3m20s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "srv/cron/compose.yml (0644)": [
+        "services:",
+        "  backup:",
+        "    image: restic:0.17.0"
+      ],
+      "state/frozen.json (0600)": {
+        "frozen": true,
+        "reason": "After the OS updates: cron/backup isn't running (it was before the run). OS updates can't be undone automatically, so the run stopped here.",
+        "job_id": "job_1",
+        "at": "<start+3m20s>"
+      },
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

@@ -1,0 +1,51 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "fail",
+          "message": "Docker is installed but isn't answering (no answer on /var/run/docker.sock). Nothing was changed."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "rejected",
+      "applied": [],
+      "undone": [],
+      "skipped": [],
+      "frozen": false,
+      "summary": "Not run: docker is installed but isn't answering (no answer on /var/run/docker.sock). Nothing was changed.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

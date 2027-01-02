@@ -1,0 +1,204 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "warn",
+          "message": "Another program is using apt or dpkg right now (/var/lib/dpkg/lock-frontend is locked), often unattended-upgrades. The OS step waits up to two minutes for it."
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 image to apply, 1 skipped.",
+          "detail": {
+            "images": "1",
+            "os": "0"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "images",
+          "status": "start",
+          "message": "app: updating 1 services.",
+          "detail": {
+            "dir": "<root>/srv/app",
+            "project": "app"
+          }
+        }
+      },
+      {
+        "write": "pull redis@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      {
+        "write": "tag sha256:redis-7.4.2 redis:7.4.2"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "images",
+          "status": "ok",
+          "message": "Pulled redis 7.4.2.",
+          "detail": {
+            "expected_config_hash": "cfd1d42882f01e1b284fc46ab4a14116994a87d9af67faea767c896b6f7987d8",
+            "image": "redis@sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "service": "redis"
+          }
+        }
+      },
+      {
+        "write": "compose up app redis files=2"
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking app for 3m0s."
+        }
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "app is healthy with redis 7.4.2."
+        }
+      },
+      {
+        "event": {
+          "seq": 10,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server against the state recorded at the start."
+        }
+      },
+      {
+        "event": {
+          "seq": 11,
+          "at": "<start+4m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "All 2 containers healthy."
+        }
+      },
+      {
+        "event": {
+          "seq": 12,
+          "at": "<start+4m0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "done",
+      "applied": [
+        {
+          "layer": "image",
+          "subject": "app/redis",
+          "from": "7.4.1",
+          "to": "7.4.2",
+          "decision": "auto",
+          "reason": "Patch release (7.4.1 → 7.4.2). Pulled in the weekly run; if the service doesn't come back healthy, the previous image is put back."
+        }
+      ],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "3.0.13-0ubuntu3.4",
+            "to": "3.0.13-0ubuntu3.5",
+            "security": true,
+            "decision": "auto",
+            "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+          },
+          "reason": "Not approved for automatic runs in the dashboard."
+        }
+      ],
+      "frozen": false,
+      "summary": "Updated 1 image. All 2 containers healthy. 1 update stays as it is; the run record says why.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+4m0s>"
+    },
+    "files": {
+      "srv/app/compose.override.upkeeper.yml (0644)": [
+        "# Written by upkeeper.sh. Please don't edit this file by hand.",
+        "#",
+        "# It holds the image versions upkeeper.sh updated in this Compose project.",
+        "# Your own compose files are not changed: upkeeper.sh adds this file after",
+        "# them (-f) when it runs `docker compose up`.",
+        "#",
+        "# If you run docker compose yourself, add `-f compose.override.upkeeper.yml` after",
+        "# your own files, or copy these tags into your compose file to make them",
+        "# permanent and then delete the entry here.",
+        "services:",
+        "  redis:",
+        "    image: \"redis:7.4.2\""
+      ],
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/project-risks.json (0600)": {},
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

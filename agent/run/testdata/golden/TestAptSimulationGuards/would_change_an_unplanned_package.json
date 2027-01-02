@@ -1,0 +1,159 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 package to apply, 0 skipped.",
+          "detail": {
+            "images": "0",
+            "os": "1"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "start",
+          "message": "Upgrading 1 package: openssl."
+        }
+      },
+      {
+        "write": "systemctl stop apt-daily.timer"
+      },
+      {
+        "write": "systemctl stop apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Paused apt-daily.timer and apt-daily-upgrade.timer for the run; they're started again at the end."
+        }
+      },
+      {
+        "write": "apt-get update"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "warn",
+          "message": "apt would also change docker-ce, which isn't in the plan, so it waits. No packages were installed."
+        }
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "Nothing changed, so there's nothing to check."
+        }
+      },
+      {
+        "write": "systemctl start apt-daily.timer"
+      },
+      {
+        "write": "systemctl start apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Started apt-daily.timer and apt-daily-upgrade.timer again."
+        }
+      },
+      {
+        "event": {
+          "seq": 10,
+          "at": "<start+0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "partial",
+      "applied": [],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "3.0.13-0ubuntu3.4",
+            "to": "3.0.13-0ubuntu3.5",
+            "security": true,
+            "decision": "auto",
+            "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+          },
+          "reason": "apt would also change docker-ce, which isn't in the plan, so it waits."
+        }
+      ],
+      "frozen": false,
+      "summary": "Nothing was updated; 1 approved update was skipped (see the run record). All 2 containers healthy.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

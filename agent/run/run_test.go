@@ -32,6 +32,9 @@ type env struct {
 	clock  *fakes.Clock
 	pol    policy.Store
 	events []protocol.RunEvent
+	root   string    // holds everything the run may write: etc, state, srv
+	start  time.Time // the clock at setup; golden files show times relative to it
+	runs   []goldenRun
 }
 
 // setup: one project "app" with redis:7.4.1 (port 6379) and web nginx:latest
@@ -50,14 +53,16 @@ func setup(t *testing.T) *env {
 
 	uid := os.Getuid()
 	pol := policy.Store{Path: filepath.Join(root, "etc", "policy.yaml"), StateDir: filepath.Join(root, "state"), OwnerUID: &uid}
+	clock := &fakes.Clock{}
+	pol.Now = clock.Now
 	if err := pol.SetMode(protocol.ModeAuto); err != nil {
 		t.Fatal(err)
 	}
-	clock := &fakes.Clock{T: time.Now().Add(time.Second).Truncate(time.Second)}
-	if err := pol.RecordDryRun(time.Now()); err != nil {
+	clock.T = time.Now().Add(time.Second).Truncate(time.Second)
+	if err := pol.RecordDryRun(clock.T); err != nil {
 		t.Fatal(err)
 	}
-	ev := &env{w: w, clock: clock, pol: pol}
+	ev := &env{w: w, clock: clock, pol: pol, root: root, start: clock.T}
 	ev.e = &run.Engine{
 		Planner: w, Runner: w, Docker: w, FS: w,
 		Checker:   &verify.Checker{Source: w, Now: clock.Now, Sleep: clock.Sleep},
@@ -89,8 +94,25 @@ func (ev *env) job(mode protocol.Mode, approved ...string) protocol.Job {
 		Approved: approved, IssuedAt: now, NotBefore: now, ExpiresAt: now.Add(3 * time.Hour), WindowEnd: now.Add(2 * time.Hour)}
 }
 
-func (ev *env) run(j protocol.Job) protocol.RunResult {
-	return ev.e.Run(context.Background(), j, func(e protocol.RunEvent) { ev.events = append(ev.events, e) })
+func (ev *env) run(j protocol.Job) protocol.RunResult { return ev.runCtx(context.Background(), j) }
+
+func (ev *env) runCtx(ctx context.Context, j protocol.Job) protocol.RunResult {
+	rec := ev.record("run")
+	res := ev.e.Run(ctx, j, func(e protocol.RunEvent) {
+		ev.events = append(ev.events, e)
+		rec.event(e)
+	})
+	rec.done(res)
+	return res
+}
+
+// recover is what the agent does when it starts: look for a run that was
+// cut off.
+func (ev *env) recover() *protocol.RunResult {
+	rec := ev.record("recover")
+	res := ev.e.Recover()
+	rec.done(res)
+	return res
 }
 
 func (ev *env) wrote() bool {
@@ -125,6 +147,7 @@ func checkVoice(t *testing.T, ev *env, res protocol.RunResult) {
 
 func TestAutoRunAppliesAndVerifies(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	fkey := ev.floating()
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, key, fkey))
@@ -166,6 +189,7 @@ func TestAutoRunAppliesAndVerifies(t *testing.T) {
 
 func TestCrashLoopingImageIsUndone(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.CrashLoop["sha256:redis-7.4.2"] = true
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -196,6 +220,7 @@ func TestCrashLoopingImageIsUndone(t *testing.T) {
 
 func TestUnhealthyFloatingTagIsRetagged(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.floating()
 	ev.w.Unhealthy["sha256:nginx-new"] = true
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -216,6 +241,7 @@ func TestUnhealthyFloatingTagIsRetagged(t *testing.T) {
 
 func TestStillRedAfterUndoFreezes(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.CrashLoop["sha256:redis-7.4.2"] = true
 	ev.e.Runner = oldImageBreaks{ev.w} // the old one doesn't come back either
@@ -235,6 +261,7 @@ func TestStillRedAfterUndoFreezes(t *testing.T) {
 
 func TestAptFailureStopsAndFreezes(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.AptInstallErr = errors.New("apt-get: exit status 100: E: Sub-process /usr/bin/dpkg returned an error code (1)")
 	ev.w.AptInstallChanges = true
@@ -265,6 +292,7 @@ func TestAptFailureStopsAndFreezes(t *testing.T) {
 // An apt failure that changed nothing skips the OS items and freezes nothing.
 func TestAptUpdateFailureSkipsWithoutFreezing(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.AptUpdateErr = errors.New("apt-get: exit status 100: E: Could not get lock /var/lib/apt/lists/lock")
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, key))
@@ -290,6 +318,7 @@ func TestAptUpdateFailureSkipsWithoutFreezing(t *testing.T) {
 
 func TestAptInstallLockClashSkips(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.AptInstallErr = errors.New("apt-get: exit status 100: E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?")
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 	if res.Outcome != protocol.OutcomePartial || res.Frozen || ev.pol.Frozen().Frozen {
@@ -302,6 +331,7 @@ func TestAptInstallLockClashSkips(t *testing.T) {
 
 func TestDpkgLockAtPreflightDoesntStopImages(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.e.Locked = func() (string, bool, error) { return "/var/lib/dpkg/lock-frontend", true, nil }
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -319,6 +349,7 @@ func TestDpkgLockAtPreflightDoesntStopImages(t *testing.T) {
 
 func TestUnapprovedItemsAreSkipped(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.versionBump()
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, "image|app/ghost|9.9.9"))
 	if res.Outcome != protocol.OutcomePartial {
@@ -343,6 +374,7 @@ func TestUnapprovedItemsAreSkipped(t *testing.T) {
 
 func TestApprovedButFlaggedIsSkipped(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	// The cloud approves a major version; the agent's classifier says flagged.
 	ev.w.Updates = append(ev.w.Updates, discover.ImageUpdate{Project: "app", Service: "redis", FromTag: "7.4.1", ToTag: "8.0.0", Change: versions.Major, ToDigest: dgNew})
 	res := ev.run(ev.job(protocol.ModeAuto, "image|app/redis|8.0.0"))
@@ -356,6 +388,7 @@ func TestApprovedButFlaggedIsSkipped(t *testing.T) {
 
 func TestImageSettingComposeLabelsIsNeverTouched(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.ImageLabels["sha256:redis:7.4.1"] = map[string]string{"com.docker.compose.project.working_dir": "/var/lib/docker/volumes/x/_data"}
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -366,6 +399,7 @@ func TestImageSettingComposeLabelsIsNeverTouched(t *testing.T) {
 
 func TestObservePolicyRejects(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.pol.SetMode(protocol.ModeObserve)
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 	if res.Outcome != protocol.OutcomeRejected || ev.wrote() || !strings.Contains(res.Summary, "upkeeper policy set auto") {
@@ -376,9 +410,14 @@ func TestObservePolicyRejects(t *testing.T) {
 
 func TestFirstRunAfterAutoIsDryRun(t *testing.T) {
 	ev := setup(t)
-	time.Sleep(10 * time.Millisecond)
-	ev.pol.SetMode(protocol.ModeAuto) // rewritten after the recorded dry run
-	ev.clock.T = time.Now().Add(time.Second)
+	ev.golden(t)
+	// The policy is rewritten a second after the recorded dry run.
+	ev.pol.SetMode(protocol.ModeAuto)
+	ev.clock.T = ev.clock.T.Add(time.Second)
+	if err := os.Chtimes(ev.pol.Path, ev.clock.T, ev.clock.T); err != nil {
+		t.Fatal(err)
+	}
+	ev.clock.T = ev.clock.T.Add(time.Second)
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 	if res.Mode != protocol.ModeDryRun || ev.wrote() {
 		t.Fatalf("%+v %v", res, ev.w.Calls)
@@ -397,6 +436,7 @@ func TestFirstRunAfterAutoIsDryRun(t *testing.T) {
 
 func TestDryRunChangesNothing(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	fkey := ev.floating()
 	res := ev.run(ev.job(protocol.ModeDryRun, opensslKey, key, fkey))
@@ -423,6 +463,7 @@ func TestDryRunChangesNothing(t *testing.T) {
 
 func TestLocalDryRunPolicyNarrowsAutoJob(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.pol.SetMode(protocol.ModeDryRun)
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 	if res.Mode != protocol.ModeDryRun || ev.wrote() {
@@ -432,6 +473,7 @@ func TestLocalDryRunPolicyNarrowsAutoJob(t *testing.T) {
 
 func TestWindowEndsMidRun(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	j := ev.job(protocol.ModeAuto, opensslKey, key)
 	j.WindowEnd = ev.clock.Now().Add(time.Minute) // the OS check alone takes 3 minutes
@@ -457,26 +499,27 @@ func TestWindowEndsMidRun(t *testing.T) {
 
 func TestCrashRecovery(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	statefile.WriteJSON(ev.e.StatePath, run.State{JobID: "job_9", Mode: protocol.ModeAuto, Step: protocol.StepImages,
 		Applied: []protocol.Item{{Layer: protocol.LayerOS, Subject: "openssl"}}})
 	// A job can't start while a run is recorded.
 	if res := ev.run(ev.job(protocol.ModeAuto, opensslKey)); res.Outcome != protocol.OutcomeRejected || ev.wrote() {
 		t.Fatalf("ran over a leftover run: %+v", res)
 	}
-	res := ev.e.Recover()
+	res := ev.recover()
 	if res == nil || res.JobID != "job_9" || res.Outcome != protocol.OutcomeStopped || !res.Frozen || len(res.Applied) != 1 {
 		t.Fatalf("recover: %+v", res)
 	}
 	if f := ev.pol.Frozen(); !f.Frozen || !strings.Contains(f.Reason, "images step") {
 		t.Errorf("freeze %+v", f)
 	}
-	if ev.e.Recover() != nil {
+	if ev.recover() != nil {
 		t.Error("recovered twice")
 	}
 	// A cut-off dry run doesn't freeze.
 	ev.pol.Unfreeze()
 	statefile.WriteJSON(ev.e.StatePath, run.State{JobID: "job_10", Mode: protocol.ModeDryRun, Step: protocol.StepOS})
-	if res := ev.e.Recover(); res == nil || res.Frozen || ev.pol.Frozen().Frozen {
+	if res := ev.recover(); res == nil || res.Frozen || ev.pol.Frozen().Frozen {
 		t.Errorf("dry run recovery: %+v", res)
 	}
 }
@@ -484,6 +527,7 @@ func TestCrashRecovery(t *testing.T) {
 func TestAptSimulationGuards(t *testing.T) {
 	t.Run("would remove a package", func(t *testing.T) {
 		ev := setup(t)
+		ev.golden(t)
 		ev.w.AptSimExtra = []string{"Remv libfoo1 [1.0]"}
 		res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 		if res.Outcome != protocol.OutcomePartial || slices.ContainsFunc(ev.w.Calls, func(c string) bool { return strings.HasPrefix(c, "apt-get install") }) {
@@ -495,6 +539,7 @@ func TestAptSimulationGuards(t *testing.T) {
 	})
 	t.Run("would change an unplanned package", func(t *testing.T) {
 		ev := setup(t)
+		ev.golden(t)
 		ev.w.AptSimExtra = []string{"Inst docker-ce [5:28.3.1] (5:28.3.2 Docker CE [amd64])"}
 		res := ev.run(ev.job(protocol.ModeAuto, opensslKey))
 		if !strings.Contains(res.Skipped[0].Reason, "would also change docker-ce") {
@@ -503,6 +548,7 @@ func TestAptSimulationGuards(t *testing.T) {
 	})
 	t.Run("planned version gone after apt-get update", func(t *testing.T) {
 		ev := setup(t)
+		ev.golden(t)
 		ev.w.Apt = append(ev.w.Apt, collect.AptUpgrade{Package: "curl", From: "8.5.0-2ubuntu10.4", To: "8.5.0-2ubuntu10.5", Security: true, Origins: []string{"Ubuntu:24.04/noble-security"}})
 		ev.w.AptGone["curl"] = true
 		res := ev.run(ev.job(protocol.ModeAuto, opensslKey, "os|curl|8.5.0-2ubuntu10.5"))
@@ -515,6 +561,7 @@ func TestAptSimulationGuards(t *testing.T) {
 	})
 	t.Run("docker family and held packages never reach apt", func(t *testing.T) {
 		ev := setup(t)
+		ev.golden(t)
 		ev.w.Apt = append(ev.w.Apt,
 			collect.AptUpgrade{Package: "containerd.io", From: "1.7.24-1", To: "1.7.25-1", Origins: []string{"Docker CE:noble/noble"}},
 			collect.AptUpgrade{Package: "vim", From: "2:9.1.0016-1ubuntu7.3", To: "2:9.1.0016-1ubuntu7.4", Origins: []string{"Ubuntu:24.04/noble-updates"}})
@@ -536,6 +583,7 @@ func TestAptSimulationGuards(t *testing.T) {
 
 func TestSecurityOnlyRun(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	ev.w.Apt = append(ev.w.Apt, collect.AptUpgrade{Package: "tzdata", From: "2024a-3ubuntu1.1", To: "2024b-0ubuntu0.24.04", Origins: []string{"Ubuntu:24.04/noble-updates"}})
 	j := ev.job(protocol.ModeAuto, opensslKey, key, "os|tzdata|2024b-0ubuntu0.24.04")
@@ -548,6 +596,7 @@ func TestSecurityOnlyRun(t *testing.T) {
 
 func TestPullFailureSkipsWithoutChanges(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	key := ev.versionBump()
 	delete(ev.w.Registry, "redis@"+dgNew)
 	res := ev.run(ev.job(protocol.ModeAuto, key))
@@ -563,6 +612,7 @@ func TestPullFailureSkipsWithoutChanges(t *testing.T) {
 
 func TestOSUpdateBreakingAContainerFreezes(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	// The OS update takes a host service down (as needrestart might).
 	ev.w.AptInstallErr = nil
 	orig := ev.w.Apt

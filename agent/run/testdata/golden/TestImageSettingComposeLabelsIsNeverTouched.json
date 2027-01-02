@@ -1,0 +1,119 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: nothing to apply, 2 skipped.",
+          "detail": {
+            "images": "0",
+            "os": "0"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "Nothing changed, so there's nothing to check."
+        }
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "partial",
+      "applied": [],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "3.0.13-0ubuntu3.4",
+            "to": "3.0.13-0ubuntu3.5",
+            "security": true,
+            "decision": "auto",
+            "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+          },
+          "reason": "Not approved for automatic runs in the dashboard."
+        },
+        {
+          "item": {
+            "layer": "image",
+            "subject": "app/redis",
+            "from": "7.4.1",
+            "to": "7.4.2",
+            "decision": "flagged",
+            "reason": "Its image sets Docker Compose labels itself, so upkeeper.sh can't confirm which compose files this container belongs to. It's left to you for now."
+          },
+          "reason": "upkeeper.sh now rates this flagged: Its image sets Docker Compose labels itself, so upkeeper.sh can't confirm which compose files this container belongs to. It's left to you for now."
+        }
+      ],
+      "frozen": false,
+      "summary": "Nothing was updated; 1 approved update was skipped (see the run record). All 2 containers healthy. 1 update stays as it is; the run record says why.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

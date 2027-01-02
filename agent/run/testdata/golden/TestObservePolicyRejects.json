@@ -1,0 +1,32 @@
+[
+  {
+    "call": "run",
+    "steps": [],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "rejected",
+      "applied": [],
+      "undone": [],
+      "skipped": [],
+      "frozen": false,
+      "summary": "Not run: the local policy on this server is observe, so it only reports. Run `sudo upkeeper policy set auto` on the server to allow automatic runs.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

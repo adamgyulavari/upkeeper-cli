@@ -1,0 +1,150 @@
+[
+  {
+    "call": "run",
+    "steps": [],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "rejected",
+      "applied": [],
+      "undone": [],
+      "skipped": [],
+      "frozen": false,
+      "summary": "Not run: another run is still recorded as in progress.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/run.json (0600)": {
+        "job_id": "job_9",
+        "mode": "auto",
+        "started_at": "0001-01-01T00:00:00Z",
+        "step": "images",
+        "applied": [
+          {
+            "layer": "os",
+            "subject": "openssl",
+            "from": "",
+            "to": "",
+            "decision": "",
+            "reason": ""
+          }
+        ]
+      },
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  },
+  {
+    "call": "recover",
+    "steps": [],
+    "result": {
+      "job_id": "job_9",
+      "mode": "auto",
+      "outcome": "stopped",
+      "applied": [
+        {
+          "layer": "os",
+          "subject": "openssl",
+          "from": "",
+          "to": "",
+          "decision": "",
+          "reason": ""
+        }
+      ],
+      "undone": [],
+      "skipped": [],
+      "frozen": true,
+      "frozen_reason": "The agent stopped in the middle of a run (during the images step), so the server may be partly updated. Check it, then run `sudo upkeeper unfreeze`.",
+      "summary": "Stopped: the agent was cut off during the images step. The server is frozen until you check it and unfreeze it.",
+      "started_at": "0001-01-01T00:00:00Z",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/frozen.json (0600)": {
+        "frozen": true,
+        "reason": "The agent stopped in the middle of a run (during the images step), so the server may be partly updated. Check it, then run `sudo upkeeper unfreeze`.",
+        "job_id": "job_9",
+        "at": "<start+0s>"
+      },
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  },
+  {
+    "call": "recover",
+    "steps": [],
+    "result": null,
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/frozen.json (0600)": {
+        "frozen": true,
+        "reason": "The agent stopped in the middle of a run (during the images step), so the server may be partly updated. Check it, then run `sudo upkeeper unfreeze`.",
+        "job_id": "job_9",
+        "at": "<start+0s>"
+      },
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  },
+  {
+    "call": "recover",
+    "steps": [],
+    "result": {
+      "job_id": "job_10",
+      "mode": "dry-run",
+      "outcome": "stopped",
+      "applied": [],
+      "undone": [],
+      "skipped": [],
+      "frozen": false,
+      "frozen_reason": "The agent stopped in the middle of a dry run. Nothing was changed.",
+      "summary": "The agent stopped in the middle of a dry run. Nothing was changed.",
+      "started_at": "0001-01-01T00:00:00Z",
+      "finished_at": "<start+0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "0001-01-01T00:00:00Z",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

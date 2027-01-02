@@ -1,0 +1,207 @@
+[
+  {
+    "call": "run",
+    "steps": [
+      {
+        "event": {
+          "seq": 1,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "start",
+          "message": "Checking the server before changing anything."
+        }
+      },
+      {
+        "event": {
+          "seq": 2,
+          "at": "<start+0s>",
+          "step": "preflight",
+          "status": "ok",
+          "message": "Recorded the current state: 2 containers running, 0 failed systemd units.",
+          "detail": {
+            "containers": "2",
+            "docker_ok": "true"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 3,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "start",
+          "message": "Planning: looking for updates again on this server."
+        }
+      },
+      {
+        "event": {
+          "seq": 4,
+          "at": "<start+0s>",
+          "step": "plan",
+          "status": "ok",
+          "message": "Plan: 1 package and the kernel to apply, 0 skipped.",
+          "detail": {
+            "images": "0",
+            "os": "2"
+          }
+        }
+      },
+      {
+        "event": {
+          "seq": 5,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "start",
+          "message": "Upgrading 2 packages, 1 of them for the kernel: openssl, linux-image-virtual."
+        }
+      },
+      {
+        "write": "systemctl stop apt-daily.timer"
+      },
+      {
+        "write": "systemctl stop apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 6,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Paused apt-daily.timer and apt-daily-upgrade.timer for the run; they're started again at the end."
+        }
+      },
+      {
+        "write": "apt-get update"
+      },
+      {
+        "write": "apt-get install openssl=3.0.13-0ubuntu3.5"
+      },
+      {
+        "event": {
+          "seq": 7,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Upgraded 1 package."
+        }
+      },
+      {
+        "event": {
+          "seq": 8,
+          "at": "<start+0s>",
+          "step": "os",
+          "status": "ok",
+          "message": "Running services keep the old versions of updated libraries until they restart; this version doesn't restart them."
+        }
+      },
+      {
+        "event": {
+          "seq": 9,
+          "at": "<start+0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server after the OS updates."
+        }
+      },
+      {
+        "event": {
+          "seq": 10,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "Still healthy after the OS updates: 2 containers running."
+        }
+      },
+      {
+        "event": {
+          "seq": 11,
+          "at": "<start+3m0s>",
+          "step": "verify",
+          "status": "start",
+          "message": "Checking the whole server against the state recorded at the start."
+        }
+      },
+      {
+        "event": {
+          "seq": 12,
+          "at": "<start+4m0s>",
+          "step": "verify",
+          "status": "ok",
+          "message": "All 2 containers healthy."
+        }
+      },
+      {
+        "write": "systemctl start apt-daily.timer"
+      },
+      {
+        "write": "systemctl start apt-daily-upgrade.timer"
+      },
+      {
+        "event": {
+          "seq": 13,
+          "at": "<start+4m0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Started apt-daily.timer and apt-daily-upgrade.timer again."
+        }
+      },
+      {
+        "event": {
+          "seq": 14,
+          "at": "<start+4m0s>",
+          "step": "keep",
+          "status": "ok",
+          "message": "Old images stay on the server so they can be put back. Nothing was pruned."
+        }
+      }
+    ],
+    "result": {
+      "job_id": "job_1",
+      "mode": "auto",
+      "outcome": "partial",
+      "applied": [
+        {
+          "layer": "os",
+          "subject": "openssl",
+          "from": "3.0.13-0ubuntu3.4",
+          "to": "3.0.13-0ubuntu3.5",
+          "security": true,
+          "decision": "auto",
+          "reason": "Security update within Ubuntu 24.04. Applied in the daily security run and checked afterwards."
+        }
+      ],
+      "undone": [],
+      "skipped": [
+        {
+          "item": {
+            "layer": "kernel",
+            "subject": "kernel",
+            "from": "6.8.0-49-generic",
+            "to": "linux-image-virtual",
+            "decision": "auto",
+            "reason": "New kernel. Automatic runs install it; it's used from the next reboot, which this version leaves to you."
+          },
+          "reason": "A newer version replaced it after this run was planned; it's in the next run."
+        }
+      ],
+      "frozen": false,
+      "summary": "Updated 1 package. All 2 containers healthy. 1 approved update was skipped; see the run record.",
+      "started_at": "<start+0s>",
+      "finished_at": "<start+4m0s>"
+    },
+    "files": {
+      "srv/app/compose.yml (0644)": [
+        "services:",
+        "  redis:",
+        "    image: redis:7.4.1",
+        "  web:",
+        "    image: nginx:latest"
+      ],
+      "state/runs.json (0600)": {
+        "last_full_run": "<start+0s>",
+        "last_security_run": "0001-01-01T00:00:00Z",
+        "last_dry_run_under_auto": "<start+0s>"
+      }
+    }
+  }
+]

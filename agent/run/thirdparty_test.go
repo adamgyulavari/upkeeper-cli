@@ -51,6 +51,7 @@ func TestThirdPartyPackagesAreListedPerRepository(t *testing.T) {
 	for _, mode := range []protocol.Mode{protocol.ModeDryRun, protocol.ModeAuto} {
 		t.Run(string(mode), func(t *testing.T) {
 			ev := setup(t)
+			ev.golden(t)
 			stagingThirdParty(ev)
 			res := ev.run(ev.job(mode, opensslKey))
 			if res.Outcome != protocol.OutcomeDone {
@@ -94,6 +95,7 @@ func TestThirdPartyPackagesAreListedPerRepository(t *testing.T) {
 // The Docker Engine line says when a newer version than the patch exists.
 func TestDockerLineNamesNewerMajor(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.DockerLatestPatch, ev.w.DockerLatestVersion = "28.3.3", "29.1.0"
 	res := ev.run(ev.job(protocol.ModeAuto, opensslKey, "docker|docker-ce|28.3.3"))
 	i := slices.IndexFunc(res.Skipped, func(s protocol.SkippedItem) bool { return s.Item.Layer == protocol.LayerDocker })
@@ -110,6 +112,7 @@ func TestDockerLineNamesNewerMajor(t *testing.T) {
 // only when it's plain text: the repository writes the label itself.
 func TestThirdPartyLabelFallbackIsChecked(t *testing.T) {
 	ev := setup(t)
+	ev.golden(t)
 	ev.w.Apt = append(ev.w.Apt,
 		collect.AptUpgrade{Package: "plainpkg", From: "1.0", To: "1.1", Origins: []string{"Example Repo:noble"}},
 		collect.AptUpgrade{Package: "oddpkg", From: "1.0", To: "1.1", Origins: []string{"Odd <b>repo</b>:noble"}},
